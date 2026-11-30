@@ -513,7 +513,7 @@ const std::vector<uint16>& GetMobSkillList(uint16 ListID)
 }
 
 // TODO: Apply fire in generous quantities. Replace with existing lua functions.
-int32 CalculateEnspellDamage(CBattleEntity* PAttacker, CBattleEntity* PDefender, uint8 Tier, uint8 element, CItemWeapon* pWeaponHit)
+int32 CalculateEnspellDamage(CBattleEntity* PAttacker, CBattleEntity* PDefender, uint8 Tier, uint8 element, CItemWeapon* pWeaponHit, int32 extraDamage = 0)
 {
     int32 damage = 0;
 
@@ -531,7 +531,7 @@ int32 CalculateEnspellDamage(CBattleEntity* PAttacker, CBattleEntity* PDefender,
             }
         }
     }
-    int32 bonus = totalMod - exclude;
+    int32 bonus = totalMod - exclude + extraDamage;
 
     // Tier 1 enspells have their damaged pre-calculated AT CAST TIME and is stored in Mod::ENSPELL_DMG
     if (Tier == 1)
@@ -1499,9 +1499,16 @@ void HandleEnspell(CBattleEntity* PAttacker, CBattleEntity* PDefender, action_re
         }
         else if (enspell == ENSPELL_AUSPICE && isFirstSwing)
         {
+            const auto* trust       = dynamic_cast<const CTrustEntity*>(PAttacker);
+            const int32 miseryBonus = trust && trust->trustID() == static_cast<uint16>(SpellID::Iroha_II) &&
+                                              trust->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::AfflatusMisery) &&
+                                              trust->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Auspice)
+                                          ? trustdevelopment::GetJobPointLevel(trust, JP_AFFLATUS_MISERY_EFFECT)
+                                          : 0;
+
             Action->additionalEffect = ActionProcAddEffect::LightDamage;
             Action->addEffectMessage = MsgBasic::AddEffectAdditionalDamage;
-            Action->addEffectParam   = CalculateEnspellDamage(PAttacker, PDefender, 2, 7, weapon);
+            Action->addEffectParam   = CalculateEnspellDamage(PAttacker, PDefender, 2, 7, weapon, miseryBonus);
 
             if (Action->addEffectParam < 0)
             {

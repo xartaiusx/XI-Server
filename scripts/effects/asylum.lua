@@ -5,7 +5,12 @@
 local effectObject = {}
 
 effectObject.onEffectGain = function(target, effect)
-    -- TODO: Audit power and add Job point effect
+    local magicEvasion = effect:getSubPower()
+    if magicEvasion > 0 then
+        effect:addMod(xi.mod.MEVA, magicEvasion)
+    end
+
+    -- TODO: Audit base ailment resistance and Dispel protection.
     effect:addMod(xi.mod.SLEEP_MEVA, 98)
     effect:addMod(xi.mod.POISON_MEVA, 98)
     effect:addMod(xi.mod.PARALYZE_MEVA, 98)
