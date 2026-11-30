@@ -214,7 +214,7 @@ describe('Iroha II developed jobs', function()
         assert(not owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.BENEDICTION))
     end)
 
-    it('centers Asylum on Iroha and protects only the nearby party', function()
+    it('applies Iroha II Asylum job points to nearby party members until expiry', function()
         xi.test.world:setSetting('main.TRUST_JOB99_VALAINERAL', true)
         local owner, iroha = spawn()
         local valaineral = assert(owner:spawnTrust(xi.magic.spell.VALAINERAL))
@@ -230,6 +230,16 @@ describe('Iroha II developed jobs', function()
 
         outsider:setPos(x, y, z)
 
+        local party = { owner, iroha, valaineral }
+        local magicEvasion = {}
+        local sleepEvasion = {}
+        for i, member in ipairs(party) do
+            magicEvasion[i] = member:getMod(xi.mod.MEVA)
+            sleepEvasion[i] = member:getMod(xi.mod.SLEEP_MEVA)
+        end
+
+        local outsiderMagicEvasion = outsider:getMod(xi.mod.MEVA)
+        assert(iroha:getJobPointLevel(xi.jp.ASYLUM_EFFECT) == 20)
         assert(not owner.actions:useTrustAbility(iroha, owner, xi.jobAbility.ASYLUM))
         assert(not owner.actions:useTrustAbility(iroha, valaineral, xi.jobAbility.ASYLUM))
         assert(not iroha:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
@@ -238,13 +248,23 @@ describe('Iroha II developed jobs', function()
         xi.test.world:tickEntity(iroha)
         xi.test.world:skipTime(1)
 
-        for _, member in ipairs({ owner, iroha, valaineral }) do
+        for i, member in ipairs(party) do
             local effect = assert(member:getStatusEffect(xi.effect.ASYLUM))
             assert(effect:getDuration() == 30000 and effect:getOriginID() == iroha:getID())
+            assert(effect:getPower() == 3 and effect:getSubPower() == 80)
+            assert(member:getMod(xi.mod.MEVA) == magicEvasion[i] + 80)
+            assert(member:getMod(xi.mod.SLEEP_MEVA) == sleepEvasion[i] + 98)
         end
 
-        assert(not outsider:hasStatusEffect(xi.effect.ASYLUM))
+        assert(not outsider:hasStatusEffect(xi.effect.ASYLUM) and outsider:getMod(xi.mod.MEVA) == outsiderMagicEvasion)
         assert(iroha:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
+
+        xi.test.world:skipTime(31)
+        for i, member in ipairs(party) do
+            assert(not member:hasStatusEffect(xi.effect.ASYLUM))
+            assert(member:getMod(xi.mod.MEVA) == magicEvasion[i])
+            assert(member:getMod(xi.mod.SLEEP_MEVA) == sleepEvasion[i])
+        end
     end)
 
     it('lets a player White Mage use Asylum only on self and excludes distant party members', function()
@@ -266,6 +286,8 @@ describe('Iroha II developed jobs', function()
         assert(not nearby:hasStatusEffect(xi.effect.ASYLUM))
         assert(not whm:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
 
+        local casterMagicEvasion = whm:getMod(xi.mod.MEVA)
+        local nearbyMagicEvasion = nearby:getMod(xi.mod.MEVA)
         whm.actions:useAbility(whm, xi.jobAbility.ASYLUM)
         xi.test.world:tickEntity(whm)
         xi.test.world:skipTime(1)
@@ -273,7 +295,11 @@ describe('Iroha II developed jobs', function()
         for _, member in ipairs({ whm, nearby }) do
             local effect = assert(member:getStatusEffect(xi.effect.ASYLUM))
             assert(effect:getDuration() == 30000 and effect:getOriginID() == whm:getID())
+            assert(effect:getSubPower() == 0)
         end
+
+        assert(whm:getMod(xi.mod.MEVA) == casterMagicEvasion)
+        assert(nearby:getMod(xi.mod.MEVA) == nearbyMagicEvasion)
 
         assert(not distant:hasStatusEffect(xi.effect.ASYLUM))
         assert(whm:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
