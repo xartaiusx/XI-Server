@@ -193,6 +193,8 @@ jobs:
         if: ${{ inputs.xi_test }}
         id: xi_test
         continue-on-error: true
+        env:
+          XI_TEST_PROGRESS: ${{ runner.os == 'Windows' && inputs.build_type == 'Release' && '1' || '0' }}
         run: ./xi_test --keep-going --retry 5 --output tests.ctrf.json
 
       - name: Publish Test Report
