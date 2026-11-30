@@ -78,7 +78,10 @@ end
 
 xi.job_utils.white_mage.useAsylum = function(player, target, ability)
     local magicEvasion = 0
-    if player:isDevelopedTrust() and player:getTrustID() == xi.magic.spell.IROHA_II then
+    if
+        player:isDevelopedTrust() and
+        player:getTrustID() == xi.magic.spell.IROHA_II
+    then
         magicEvasion = player:getJobPointLevel(xi.jp.ASYLUM_EFFECT) * 4
     end
 

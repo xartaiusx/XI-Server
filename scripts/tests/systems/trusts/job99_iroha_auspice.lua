@@ -99,6 +99,7 @@ describe('Iroha II native Auspice job points', function()
 
             return hitRate(actor, target, offset, ...)
         end)
+
         stub('xi.combat.physical.isParried', false)
         stub('xi.combat.physical.isGuarded', false)
         stub('xi.combat.physical.isBlocked', false)
