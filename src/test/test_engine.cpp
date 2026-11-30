@@ -52,7 +52,8 @@ namespace
 
 void traceTestProgress(std::string_view phase, std::string_view testName, std::string_view suiteName = {})
 {
-    static const bool enabled = [] {
+    static const bool enabled = []
+    {
         const auto* value = std::getenv("XI_TEST_PROGRESS");
         return value && std::string_view(value) == "1";
     }();
@@ -60,7 +61,8 @@ void traceTestProgress(std::string_view phase, std::string_view testName, std::s
     if (enabled)
     {
         std::cout << "[XI_TEST_PROGRESS] " << phase << " " << suiteName << (suiteName.empty() ? "" : "::")
-                  << testName << '\n' << std::flush;
+                  << testName << '\n'
+                  << std::flush;
     }
 }
 
