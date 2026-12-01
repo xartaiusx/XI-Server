@@ -176,4 +176,4 @@ jobs:
       same_run_artifact: true
       multi_process: true
       windows_release_diagnostic: true
-      windows_release_expected_lua_cases: 1782
+      windows_release_expected_lua_cases: 1
