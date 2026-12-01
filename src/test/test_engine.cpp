@@ -32,8 +32,11 @@
 #include "test_suite.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <format>
+#include <iostream>
 #include <sol/sol.hpp>
+#include <string_view>
 #include <utility>
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -43,6 +46,30 @@
 #define XI_TEST_ASAN 1
 #endif
 #endif
+
+namespace
+{
+
+void traceTestProgress(std::string_view phase, std::string_view testName, std::string_view suiteName = {})
+{
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_PROGRESS");
+        return value && std::string_view(value) == "1";
+    }();
+
+    if (enabled)
+    {
+        const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::system_clock::now().time_since_epoch())
+                                   .count();
+        std::cout << "[XI_TEST_PROGRESS] " << timestamp << ' ' << phase << ' ' << suiteName << (suiteName.empty() ? "" : "::")
+                  << testName << '\n'
+                  << std::flush;
+    }
+}
+
+} // namespace
 
 TestEngine::TestEngine(Application& application, TestConfig testConfig, std::unique_ptr<MapEngine> mapEngine, std::unique_ptr<WorldEngine> worldEngine)
 : application_(application)
@@ -121,6 +148,8 @@ auto TestEngine::executeSuite(const TestSuite& suite, HookContext context) -> Te
     TestResults results;
     auto        suiteStartTime = std::chrono::steady_clock::now();
 
+    traceTestProgress("SUITE_START", suite.fullName());
+
     // Notify reporters of suite start
     reporters_.onSuiteStart(suite);
 
@@ -157,6 +186,8 @@ auto TestEngine::executeSuite(const TestSuite& suite, HookContext context) -> Te
             results.total++;
             results.failed++;
 
+            traceTestProgress("SUITE_SETUP_FAILED", suite.fullName());
+            traceTestProgress("SUITE_END", suite.fullName());
             return results; // Skip this suite if setup fails
         }
 
@@ -235,6 +266,7 @@ auto TestEngine::executeSuite(const TestSuite& suite, HookContext context) -> Te
 
     // Notify reporters of suite end
     reporters_.onSuiteEnd(suite, suiteDuration);
+    traceTestProgress("SUITE_END", suite.fullName());
 
     return results;
 }
@@ -259,6 +291,8 @@ auto TestEngine::executeTestCase(const TestCase& testCase, const HookContext& co
 {
     TracyZoneScoped;
     TracyZoneString(fmt::format("{} :: {}", suite.fullName(), testCase.name()));
+
+    traceTestProgress("CASE_START", testCase.name(), suite.fullName());
 
     // Notify reporters of test start
     reporters_.onTestStart(suite, testCase);
@@ -285,7 +319,9 @@ auto TestEngine::executeTestCase(const TestCase& testCase, const HookContext& co
     }
 
     reporters_.onTestEnd(result);
-    return result.status == TestStatus::Passed;
+    const auto passed = result.status == TestStatus::Passed;
+    traceTestProgress(passed ? "CASE_END_PASSED" : "CASE_END_FAILED", testCase.name(), suite.fullName());
+    return passed;
 }
 
 auto TestEngine::runTestCaseOnce(const TestCase& testCase, const HookContext& context, const TestSuite& suite) const -> TestResult
@@ -295,6 +331,8 @@ auto TestEngine::runTestCaseOnce(const TestCase& testCase, const HookContext& co
 
     // Track timing
     auto startTime = std::chrono::steady_clock::now();
+
+    traceTestProgress("RESET_START", testCase.name(), suite.fullName());
 
     // Clean simulation state, reset PRNG seed and weather, and clear logs before each test
     DebugTestFmt("  Cleaning simulation state for test: {}", testCase.name());
@@ -307,6 +345,7 @@ auto TestEngine::runTestCaseOnce(const TestCase& testCase, const HookContext& co
     std::vector<std::string> logs;
 
     // Run all before hooks
+    traceTestProgress("SETUP_START", testCase.name(), suite.fullName());
     if (auto hookError = runBeforeHooks(context, testCase.name()))
     {
         errorMessage = *hookError;
@@ -318,6 +357,7 @@ auto TestEngine::runTestCaseOnce(const TestCase& testCase, const HookContext& co
     {
         if (const auto& testFunc = testCase.testFunc())
         {
+            traceTestProgress("BODY_START", testCase.name(), suite.fullName());
             sol::function_result testResult;
             try
             {
@@ -343,11 +383,13 @@ auto TestEngine::runTestCaseOnce(const TestCase& testCase, const HookContext& co
         }
 
         // Restore all mocks, spies and setting overrides after test execution
+        traceTestProgress("RESTORE_START", testCase.name(), suite.fullName());
         mockManager_->restoreAll();
         simulation_->restoreSettings();
     }
 
     // Run all after hooks (even if test failed)
+    traceTestProgress("TEARDOWN_START", testCase.name(), suite.fullName());
     runAfterHooks(context, testCase.name());
 
 #if defined(XI_TEST_ASAN)
@@ -388,7 +430,9 @@ auto TestEngine::runBeforeHooks(const HookContext& context, const std::string& t
     DebugTestFmt("  Executing {} before_each hooks for test: {}", context.beforeEachHooks.size(), testName);
 
     // Clean up any players from previous tests (but keep setup() players)
+    traceTestProgress("CLIENT_CLEANUP_START", testName);
     simulation_->cleanClients(ClientScope::TestCase);
+    traceTestProgress("BEFORE_HOOKS_START", testName);
 
     for (size_t i = 0; i < context.beforeEachHooks.size(); ++i)
     {
