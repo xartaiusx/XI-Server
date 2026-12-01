@@ -80,7 +80,7 @@ describe('Iroha II Sacrifice', function()
             end,
         }
 
-        local effectCount = require('scripts/actions/spells/white/sacrifice').onSpellCast(iroha, owner, spell)
+        local effectCount = require('scripts/actions/spells/white/sacrifice').onSpellCast(iroha, owner, spell, {})
         assert(effectCount == 0 and message == xi.msg.basic.MAGIC_NO_EFFECT)
         assert(not iroha:hasStatusEffect(xi.effect.BLINDNESS))
     end)
