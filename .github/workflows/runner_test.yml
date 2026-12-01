@@ -205,11 +205,11 @@ jobs:
         continue-on-error: true
         run: ./xi_test --keep-going --retry 5 --output tests.ctrf.json
 
-      - name: Run bounded Windows Release diagnostic
+      - name: Run Windows Release SMN prefix diagnostic
         if: ${{ inputs.windows_release_diagnostic }}
         id: xi_test_diagnostic
         continue-on-error: true
-        timeout-minutes: 43
+        timeout-minutes: 4
         env:
           XI_TEST_PROGRESS: '1'
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
@@ -232,7 +232,14 @@ jobs:
               raise SystemExit('The test checkout or binary does not match the diagnostic commit.')
           report = Path('tests.ctrf.json')
           expected = int(os.environ['XI_TEST_EXPECTED_LUA_CASES'])
-          if expected <= 0 or report.exists():
+          cases = (
+              'has normal cost without matching day or weather',
+              'is reduced by elemental staves',
+              'is reduced on matching days with AF2 Body',
+          )
+          suite = 'jobs::smn::Avatar perpetuation'
+          selector = f"^{suite}::({'|'.join(cases)})$"
+          if expected != len(cases) or report.exists():
               raise SystemExit('The expected Lua count is missing or a stale CTRF report exists.')
 
           with Path('xi-test-windows-release.raw.log').open('wb', buffering=0) as output:
@@ -240,10 +247,11 @@ jobs:
               start = time.time_ns() // 1_000_000
               try:
                   result = subprocess.run(
-                      [executable, '--keep-going', '--retry', '5', '--output', str(report)],
-                      stdout=output, stderr=subprocess.STDOUT, timeout=40 * 60, check=False)
+                      [executable, '--file', r'perpetuation\.lua$', '--filter', selector,
+                       '--retry', '0', '--output', str(report)],
+                      stdout=output, stderr=subprocess.STDOUT, timeout=2 * 60, check=False)
               except subprocess.TimeoutExpired:
-                  output.write(b'\n[XI_TEST_LIMIT] xi_test timed out after 40 minutes.\n')
+                  output.write(b'\n[XI_TEST_LIMIT] xi_test timed out after 2 minutes.\n')
                   raise SystemExit(124)
               stop = time.time_ns() // 1_000_000
 
@@ -254,10 +262,12 @@ jobs:
                   statuses = ('passed', 'failed')
                   complete = (
                       type(summary['tests']) is int and summary['tests'] == expected == len(rows)
-                      and all(isinstance(row['name'], str) and row['name'] for row in rows)
+                      and tuple(row['name'] for row in rows) == cases
+                      and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
                       and set(counts) <= set(statuses)
                       and all(summary[status] == counts[status] for status in statuses)
-                      and summary['skipped'] == summary['pending'] == summary['other'] == 0
+                      and summary['skipped'] == 2
+                      and summary['pending'] == summary['other'] == summary['flaky'] == 0
                       and start - 1000 <= summary['start'] <= summary['stop'] <= stop + 1000
                       and (result.returncode != 0 or counts['failed'] == 0)
                   )
@@ -286,9 +296,19 @@ jobs:
           trace = Path('xi-test-windows-release-progress.log')
           # Preserve timings and case identity without publishing fixture labels or paths.
           mark = re.compile(r'^\[XI_TEST_PROGRESS\] (\d+) ((?:SUITE|CASE|RESET|SETUP|BODY|RESTORE|TEARDOWN|CLIENT|BEFORE)_[A-Z_]+) (.+)$')
+          af2 = re.compile(
+              r'^\[XI_TEST_AF2\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
+              r'(?:ADD_ITEM|EQUIP_ITEM|SET_DAY|DESPAWN|SPAWN|'
+              r'MP_RESET|UPKEEP_TICK)_(?:BEGIN|END) day=(?:[0-7]|8) '
+              r'pet=(?:NONE|MATCHING|OTHER) tick=[0-5]$'
+          )
+          weekday = re.compile(
+              r'^\[XI_TEST_SMN_WEEKDAY\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
+              r'(?:NORMAL|STAVES|AF2_BODY) (?:BEGIN|END) weekday=[0-7]$'
+          )
           cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
           fixed = {
-              '[XI_TEST_LIMIT] xi_test timed out after 40 minutes.',
+              '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
               '[XI_TEST_REPORT] Missing or incomplete Lua report.',
               '[XI_TEST_REPORT] Complete Lua report validated.',
           }
@@ -303,6 +323,8 @@ jobs:
                               timestamp, phase, label = match.groups()
                               identity = hashlib.sha256(label.encode()).hexdigest()
                               print(f'[XI_TEST_PROGRESS] {timestamp} {phase} label_sha256={identity}', file=evidence)
+                          elif af2.fullmatch(message) or weekday.fullmatch(message):
+                              print(message, file=evidence)
                           elif summary := cpp.search(message):
                               print(summary.group(), file=evidence)
                           elif message in fixed:
