@@ -4,7 +4,15 @@
 ---@type TEffect
 local effectObject = {}
 
+local function isDevelopedIrohaCaress(effect)
+    return effect:getSourceType() == xi.effectSourceType.DEVELOPED_TRUST and effect:getSourceTypeParam() == xi.magic.spell.IROHA_II
+end
+
 effectObject.onEffectGain = function(target, effect)
+    if isDevelopedIrohaCaress(effect) then
+        return
+    end
+
     target:addMod(xi.mod.SLEEP_MEVA, 98)
     target:addMod(xi.mod.POISON_MEVA, 98)
     target:addMod(xi.mod.PARALYZE_MEVA, 98)
@@ -26,6 +34,10 @@ effectObject.onEffectTick = function(target, effect)
 end
 
 effectObject.onEffectLose = function(target, effect)
+    if isDevelopedIrohaCaress(effect) then
+        return
+    end
+
     target:delMod(xi.mod.SLEEP_MEVA, 98)
     target:delMod(xi.mod.POISON_MEVA, 98)
     target:delMod(xi.mod.PARALYZE_MEVA, 98)

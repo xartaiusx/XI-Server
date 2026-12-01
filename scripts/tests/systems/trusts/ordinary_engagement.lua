@@ -862,6 +862,101 @@ describe('Ordinary Trust engagement', function()
         })
     end)
 
+    local function checkIrohaAuspice(mp, alreadyActive)
+        local mob = fixtureMob('Ordinary_Iroha_Auspice', 0)
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob) and not owner:isEngaged())
+        setHighestEnmity(mob, val)
+
+        local spellId = xi.magic.spell.AUSPICE
+        local members = { owner, val, iroha }
+        local subtleBlow = {}
+        for _, member in ipairs(members) do
+            member:setHP(member:getMaxHP())
+            assert(not member:hasStatusEffect(xi.effect.AUSPICE))
+            subtleBlow[member:getID()] = member:getMod(xi.mod.SUBTLE_BLOW)
+        end
+
+        iroha:setMaxMP(200)
+        iroha:setMP(mp)
+        iroha:setTP(1500)
+        for _, mod in ipairs({ xi.mod.REFRESH, xi.mod.CONSERVE_MP, xi.mod.MP_COST_REDUCTION, xi.mod.NO_SPELL_MP_DEPLETION }) do
+            iroha:setMod(mod, 0)
+        end
+
+        assert(iroha:getMaxMP() == 200 and iroha:getMPP() == mp / 2)
+        assert(GetSpell(spellId):getMPCost() == 48 and mp >= 48)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, spellId))
+        -- Keep the existing higher-priority stance and Meditate choices satisfied.
+        assert(iroha:addStatusEffect(xi.effect.HASSO, { power = 1, duration = 60, origin = iroha }))
+        assert(iroha:addStatusEffect(xi.effect.AFFLATUS_SOLACE, { power = 1, duration = 60, origin = iroha }))
+        if alreadyActive then
+            assert(iroha:addStatusEffect(xi.effect.AUSPICE, { power = 1, duration = 120, origin = owner }))
+        end
+
+        local starts = 0
+        local finishes = 0
+        iroha:addListener('MAGIC_START', 'ORDINARY_IROHA_AUSPICE_START', function(caster, target, spell)
+            if spell:getID() == spellId then
+                assert(caster:getID() == iroha:getID() and target:getID() == iroha:getID())
+                assert(caster:getMP() == mp and onTarget(caster, mob))
+                starts = starts + 1
+            end
+        end)
+
+        iroha:addListener('MAGIC_USE', 'ORDINARY_IROHA_AUSPICE_FINISH', function(caster, target, spell)
+            if spell:getID() == spellId then
+                assert(caster:getID() == iroha:getID() and target:getID() == iroha:getID())
+                assert(spell:getMPCost() == 48 and caster:getMP() == mp - 48)
+                finishes = finishes + 1
+            end
+        end)
+
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        for _ = 1, 12 do
+            xi.test.world:skipTime(1)
+            if finishes > 0 then
+                break
+            end
+        end
+
+        iroha:removeListener('ORDINARY_IROHA_AUSPICE_START')
+        iroha:removeListener('ORDINARY_IROHA_AUSPICE_FINISH')
+        assert(onTarget(iroha, mob) and not owner:isEngaged())
+
+        if mp == 110 and not alreadyActive then
+            assert(starts == 1 and finishes == 1 and iroha:hasRecast(xi.recast.MAGIC, spellId))
+            for _, member in ipairs(members) do
+                local effect = assert(member:getStatusEffect(xi.effect.AUSPICE))
+                local bonus = 10 + member:getMod(xi.mod.AUSPICE_EFFECT)
+                assert(effect:getOriginID() == iroha:getID())
+                assert(member:getMod(xi.mod.SUBTLE_BLOW) == subtleBlow[member:getID()] + bonus)
+            end
+        else
+            assert(starts == 0 and finishes == 0 and iroha:getMP() == mp)
+            assert(not iroha:hasRecast(xi.recast.MAGIC, spellId))
+            assert(not owner:hasStatusEffect(xi.effect.AUSPICE) and not val:hasStatusEffect(xi.effect.AUSPICE))
+            local existing = iroha:getStatusEffect(xi.effect.AUSPICE)
+            if alreadyActive then
+                assert(existing and existing:getOriginID() == owner:getID())
+            else
+                assert(not existing)
+            end
+        end
+    end
+
+    it('maintains Auspice at 55 percent MP during ordinary combat', function()
+        checkIrohaAuspice(110, false)
+    end)
+
+    it('leaves affordable Auspice uncast below the support MP reserve', function()
+        checkIrohaAuspice(108, false)
+    end)
+
+    it('leaves an active Auspice in place without spending MP or recast', function()
+        checkIrohaAuspice(110, true)
+    end)
+
     it('uses Rise from Ashes when three awake party members are wounded', function()
         local mob = fixtureMob('Ordinary_Trust_Rise_Distress', 0)
         playerSpell(mob, xi.magic.spell.PARALYZE)

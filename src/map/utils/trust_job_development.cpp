@@ -24,6 +24,7 @@
 #include "entities/char_entity.h"
 #include "entities/trust_entity.h"
 #include "items/item_weapon.h"
+#include "job_points.h"
 #include "merit.h"
 #include "spell.h"
 
@@ -32,6 +33,8 @@
 
 namespace
 {
+
+constexpr uint8 developedJobPointRank = 20;
 
 constexpr std::array profiles{
     trustdevelopment::Profile{ 910, xi::Job::PLD, xi::Job::WAR, true, "main.TRUST_JOB99_VALAINERAL" },
@@ -131,9 +134,9 @@ auto GetDevelopedJobPointLevel(uint32 trustId, uint16 jpType) -> uint8
     for (const auto job : { profile->mainJob, profile->supportJob })
     {
         const auto base = static_cast<uint16>(job) * 0x20;
-        if (job != xi::Job::NONE && jpType >= base && jpType < base + 10)
+        if (job != xi::Job::NONE && jpType >= base && jpType < base + JOBPOINTS_JPTYPE_PER_CATEGORY)
         {
-            return 20;
+            return developedJobPointRank;
         }
     }
     return 0;
@@ -208,6 +211,20 @@ auto GetJobPointLevel(const CBattleEntity* PEntity, uint16 jpType) -> uint8
 {
     const auto* trust = dynamic_cast<const CTrustEntity*>(PEntity);
     return IsEnabled(trust) ? GetDevelopedJobPointLevel(trust->trustID(), jpType) : 0;
+}
+
+auto GetHassoSeiganZanshinChance(const CBattleEntity* entity, int32 zanshinRate) -> uint16
+{
+    const auto* trust          = dynamic_cast<const CTrustEntity*>(entity);
+    const bool  developedIroha = IsEnabled(trust) && trust->trustID() == static_cast<uint16>(SpellID::Iroha_II);
+
+    // Ten fully developed SAM categories spend 1 + ... + 20 points each.
+    // The 100- and 1,200-point gifts modify the stance fraction only.
+    constexpr int32 developedSpent = JOBPOINTS_JPTYPE_PER_CATEGORY * developedJobPointRank * (developedJobPointRank + 1) / 2;
+    constexpr int32 giftBonus      = (developedSpent >= 100 ? 5 : 0) + (developedSpent >= 1200 ? 5 : 0);
+    const int32     multiplier     = 25 + (developedIroha ? giftBonus : 0);
+
+    return static_cast<uint16>(std::clamp(zanshinRate, 0, 100) * multiplier / 100);
 }
 
 auto IsJobCatalogSpell(CSpell& spell) -> bool

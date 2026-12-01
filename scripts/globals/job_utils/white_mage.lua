@@ -149,7 +149,14 @@ xi.job_utils.white_mage.useDevotion = function(player, target, ability, action)
 end
 
 xi.job_utils.white_mage.useDivineCaress = function(player, target, ability)
-    player:addStatusEffect(xi.effect.DIVINE_CARESS_I, { power = 3, duration = 60, origin = player })
+    local developedIroha = player:isDevelopedTrust() and player:getTrustID() == xi.magic.spell.IROHA_II
+    player:addStatusEffect(xi.effect.DIVINE_CARESS_I, {
+        power           = 3,
+        duration        = 60,
+        origin          = player,
+        sourceType      = developedIroha and xi.effectSourceType.DEVELOPED_TRUST or xi.effectSourceType.NONE,
+        sourceTypeParam = developedIroha and xi.magic.spell.IROHA_II or 0,
+    })
 
     return xi.effect.DIVINE_CARESS_I
 end

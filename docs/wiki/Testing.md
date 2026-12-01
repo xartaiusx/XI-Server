@@ -51,6 +51,25 @@ In a terminal/shell/your IDE debug configuration, target the `xi_test` binary/la
 ./xi_test --keep-going --tag 'magic' --file 'systems'
 ```
 
+### Trust pilot checks
+
+Run `xi_test` against a disposable database loaded with the candidate schema and synthetic characters. Verify the database endpoint, schema, and data directory before starting, since native initialization runs before Lua test selection. Use a writable scratch directory for the server log and the Trust logger, including when the source snapshot is read-only. In the isolated test environment, export the verified disposable database settings before running this focused example.
+
+```sh
+scratch=$(mktemp -d) &&
+XI_NETWORK_SQL_HOST="${XI_NETWORK_SQL_HOST:?Set the disposable database host}" \
+XI_NETWORK_SQL_PORT="${XI_NETWORK_SQL_PORT:?Set the disposable database port}" \
+XI_NETWORK_SQL_DATABASE="${XI_NETWORK_SQL_DATABASE:?Set the disposable database name}" \
+XI_NETWORK_SQL_LOGIN="${XI_NETWORK_SQL_LOGIN:?Set the disposable database login}" \
+XI_NETWORK_SQL_PASSWORD="${XI_NETWORK_SQL_PASSWORD:?Set the disposable database password}" \
+MOCHIRII_RUNTIME_ROOT="$scratch" ./xi_test --keep-going --retry 0 \
+    --file 'job99_[a-z_]+\.lua$|ordinary_engagement\.lua$|packets/s2c/0x028_battle2/base\.lua$' \
+    --log "$scratch/trust-pilots.server.log" \
+    --output "$scratch/trust-pilots.ctrf.json"
+```
+
+Record the candidate revision, command, exit status, and artifact for each run. Read the CTRF report and server log before recording action access, effects, or AI choices as verified. Review logs and screenshots for credentials, character identifiers, private hosts, and workstation paths before sharing them.
+
 ## Arguments
 
 | Arg          | Description                                                   | Example                   |

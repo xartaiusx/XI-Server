@@ -44,6 +44,7 @@ public:
     void useAbility(CLuaBaseEntity* target, ABILITY abilityId) const;
     bool useTrustSpell(CLuaBaseEntity* trust, CLuaBaseEntity* target, SpellID spellId) const;
     bool hasTrustSpell(CLuaBaseEntity* trust, SpellID spellId) const;
+    bool hasTrustAbility(CLuaBaseEntity* trust, uint16 abilityId) const;
     bool useTrustAbility(CLuaBaseEntity* trust, CLuaBaseEntity* target, ABILITY abilityId) const;
     bool useTrustWeaponskill(CLuaBaseEntity* trust, CLuaBaseEntity* target, uint16 wsId) const;
     void flushEquipmentBatch() const;

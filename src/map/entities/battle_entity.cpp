@@ -22,6 +22,7 @@
 #include "battle_entity.h"
 
 #include <algorithm>
+#include <array>
 
 #include "enums/four_cc.h"
 
@@ -69,6 +70,36 @@
 #include "utils/trust_job_development.h"
 #include "utils/zoneutils.h"
 #include "weapon_skill.h"
+
+namespace
+{
+
+auto getDivineCaressAilments(SpellID spellId) -> std::array<xi::StatusEffect, 4>
+{
+    using xi::StatusEffect;
+    // Esuna shares the -na spell family but does not transfer protection.
+    switch (spellId)
+    {
+        case SpellID::Poisona:
+            return { StatusEffect::Poison };
+        case SpellID::Paralyna:
+            return { StatusEffect::Paralysis };
+        case SpellID::Blindna:
+            return { StatusEffect::Blindness };
+        case SpellID::Silena:
+            return { StatusEffect::Silence };
+        case SpellID::Stona:
+            return { StatusEffect::Petrification };
+        case SpellID::Viruna:
+            return { StatusEffect::Disease, StatusEffect::Plague };
+        case SpellID::Cursna:
+            return { StatusEffect::Doom, StatusEffect::CurseI, StatusEffect::CurseIi, StatusEffect::Bane };
+        default:
+            return {};
+    }
+}
+
+} // namespace
 
 CBattleEntity::CBattleEntity()
 {
@@ -2504,6 +2535,17 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
     MsgBasic msg                 = MsgBasic::None;
     MsgBasic initialSpellMessage = PSpell->getMessage();
 
+    constexpr uint16 caressSource      = static_cast<uint16>(SpellID::Iroha_II);
+    const auto       caressAilments    = getDivineCaressAilments(PSpell->getID());
+    const auto*      readiness         = caressAilments.front() != xi::StatusEffect::Ko
+                                             ? StatusEffectContainer->GetStatusEffectBySource(xi::StatusEffect::DivineCaressI, SOURCE_DEVELOPED_TRUST, caressSource)
+                                             : nullptr;
+    const auto       caressRank        = readiness && readiness->GetStartTime() + readiness->GetDuration() > timer::now()
+                                             ? trustdevelopment::GetJobPointLevel(this, JP_DIVINE_CARESS_DURATION)
+                                             : 0;
+    const auto       caressDuration    = caressRank > 0 ? 180s + 2s * caressRank : 0s;
+    bool             transferredCaress = false;
+
     for (auto* PTarget : PAI->TargetFind->m_targets)
     {
         if (trustcombat::IsSleepProtected(this, PTarget))
@@ -2552,7 +2594,49 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
         }
         else
         {
+            auto presentAilments = caressAilments;
+            if (caressDuration > 0s)
+            {
+                for (auto& ailment : presentAilments)
+                {
+                    if (ailment != xi::StatusEffect::Ko && !PTarget->StatusEffectContainer->HasStatusEffect(ailment))
+                    {
+                        ailment = xi::StatusEffect::Ko;
+                    }
+                }
+            }
+
             damage = luautils::OnSpellCast(this, PTarget, PSpell, &action);
+
+            if (caressDuration > 0s)
+            {
+                auto removed = xi::StatusEffect::Ko;
+                for (const auto ailment : presentAilments)
+                {
+                    if (ailment != xi::StatusEffect::Ko && !PTarget->StatusEffectContainer->HasStatusEffect(ailment))
+                    {
+                        // A single Cursna may remove several ailments. Do not guess
+                        // which protection retail would grant in that case.
+                        if (removed != xi::StatusEffect::Ko)
+                        {
+                            removed = xi::StatusEffect::Ko;
+                            break;
+                        }
+                        removed = ailment;
+                    }
+                }
+
+                constexpr auto protection = xi::StatusEffect::DivineCaressIi;
+                if (removed != xi::StatusEffect::Ko && !PTarget->StatusEffectContainer->HasStatusEffect(protection))
+                {
+                    const bool applied = PTarget->StatusEffectContainer->AddStatusEffect(
+                        protection, static_cast<uint16>(protection), 1, 0s, caressDuration, 0, static_cast<uint16>(removed), 0, 0, xi::StatusEffectFlag::None, SOURCE_DEVELOPED_TRUST, caressSource, id);
+                    if (applied)
+                    {
+                        transferredCaress = true;
+                    }
+                }
+            }
 
             // Remove Saboteur
             if (PSpell->getSkillType() == xi::SkillType::EnfeeblingMagic)
@@ -2682,6 +2766,11 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
         {
             battleutils::handleSecondaryTargetEnmity(this, PActionTarget);
         }
+    }
+
+    if (transferredCaress)
+    {
+        StatusEffectContainer->DelStatusEffectBySource(xi::StatusEffect::DivineCaressI, SOURCE_DEVELOPED_TRUST, caressSource);
     }
 
     if ((!(PSpell->isHeal()) || PSpell->tookEffect()) && PActionTarget->isAlive())
@@ -3987,12 +4076,12 @@ bool CBattleEntity::OnAttack(CAttackState& state, action_t& action)
             uint16 zanshinChance = this->getMod(xi::Mod::ZANSHIN) + battleutils::GetMeritValue(this, xi::Merit::ZanshinAttackRate);
             zanshinChance        = std::clamp<uint16>(zanshinChance, 0, 100);
 
-            // zanshin may only proc on a missed/guarded/countered swing or as SAM main with hasso up (at 25% of the base zanshin rate)
+            // zanshin may only proc on a missed/guarded/countered swing or as SAM main with Hasso up (a fraction of the base Zanshin rate)
             const bool missedOrCountered = actionResult.resolution != ActionResolution::Hit || actionResult.spikesEffect == ActionReactKind::Counter;
             const bool normalZanshinProc = missedOrCountered && xirand::GetRandomNumber(100) < zanshinChance;
 
             const bool isSamWithHasso   = this->getMod(xi::Mod::HASSO_ZANSHIN_BONUS) > 0 && this->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Hasso);
-            const bool hassoZanshinProc = isSamWithHasso && xirand::GetRandomNumber(100) < zanshinChance / 4;
+            const bool hassoZanshinProc = isSamWithHasso && xirand::GetRandomNumber(100) < trustdevelopment::GetHassoSeiganZanshinChance(this, zanshinChance);
 
             if (normalZanshinProc || hassoZanshinProc)
             {

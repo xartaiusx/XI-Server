@@ -4,6 +4,8 @@ Mochirii is a local Final Fantasy XI server project built on [LandSandBoat](http
 
 The server uses **C++23, Lua/LuaJIT, and MariaDB**, with CMake builds and Python, PowerShell, and shell tools.
 
+The [99/99 Trust pilot](documentation/trust_job99/README.md) develops Valaineral (Paladin/Warrior) and Iroha II (Samurai/White Mage). Each keeps their main role and gains eligible level-99 actions from their support job. This gives smaller parties more tanking, damage, and healing options under Mochirii's rules.
+
 ## Project focus
 
 - Improve Trust combat behavior while preserving individual roles.

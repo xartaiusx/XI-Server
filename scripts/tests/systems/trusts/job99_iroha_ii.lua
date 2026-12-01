@@ -464,6 +464,69 @@ describe('Iroha II developed jobs', function()
             mobId = nil
         end)
 
+        it('cleanses petrification before preparing Divine Caress for Blindna', function()
+            local valaineral = assert(owner:spawnTrust(xi.magic.spell.VALAINERAL))
+            valaineral:removeAllGambits()
+            valaineral:setAutoAttackEnabled(false)
+            valaineral:setMobMod(xi.mobMod.NO_MOVE, 1)
+            valaineral:setPos(owner:getXPos(), owner:getYPos(), owner:getZPos())
+            local actions = {}
+
+            iroha:addListener('ABILITY_USE', 'IROHA_TEST_CARESS_AI', function(actor, target, ability)
+                if ability:getID() == xi.jobAbility.DIVINE_CARESS then
+                    assert(actor:getID() == iroha:getID() and target:getID() == iroha:getID())
+                    assert(iroha:hasStatusEffect(xi.effect.DIVINE_CARESS_I))
+                    table.insert(actions, 'caress')
+                end
+            end)
+
+            iroha:addListener('MAGIC_USE', 'IROHA_TEST_CARESS_CLEANSE', function(actor, target, spell)
+                local id = spell:getID()
+                if id == xi.magic.spell.STONA then
+                    assert(actor:getID() == iroha:getID() and target:getID() == owner:getID())
+                    assert(not owner:hasStatusEffect(xi.effect.PETRIFICATION))
+                    table.insert(actions, 'stona')
+                elseif id == xi.magic.spell.BLINDNA then
+                    assert(actor:getID() == iroha:getID() and target:getID() == valaineral:getID())
+                    assert(not valaineral:hasStatusEffect(xi.effect.BLINDNESS))
+                    table.insert(actions, 'blindna')
+                end
+            end)
+
+            assert(owner:addStatusEffect(xi.effect.PETRIFICATION, { power = 1, duration = 60, origin = mob }))
+            assert(valaineral:addStatusEffect(xi.effect.BLINDNESS, { power = 1, duration = 60, origin = mob }))
+            require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+
+            for _ = 1, 20 do
+                xi.test.world:skipTime(1)
+                if #actions >= 3 then
+                    break
+                end
+            end
+
+            assert(table.concat(actions, ',') == 'stona,caress,blindna')
+            assert(not owner:hasStatusEffect(xi.effect.DIVINE_CARESS_II))
+            local protection = assert(valaineral:getStatusEffect(xi.effect.DIVINE_CARESS_II))
+            assert(protection:getSubPower() == xi.effect.BLINDNESS and protection:getOriginID() == iroha:getID())
+            assert(protection:getDuration() == 220000 and not iroha:hasStatusEffect(xi.effect.DIVINE_CARESS_I))
+
+            -- An unavailable Caress must not prevent the ordinary cleanse.
+            xi.test.world:skipTime(11)
+            assert(valaineral:delStatusEffect(xi.effect.DIVINE_CARESS_II))
+            assert(valaineral:addStatusEffect(xi.effect.BLINDNESS, { power = 1, duration = 60, origin = mob }))
+            for _ = 1, 15 do
+                xi.test.world:skipTime(1)
+                if #actions >= 4 then
+                    break
+                end
+            end
+
+            assert(table.concat(actions, ',') == 'stona,caress,blindna,blindna')
+            assert(not valaineral:hasStatusEffect(xi.effect.DIVINE_CARESS_II))
+            iroha:removeListener('IROHA_TEST_CARESS_AI')
+            iroha:removeListener('IROHA_TEST_CARESS_CLEANSE')
+        end)
+
         local function watchOffensiveSignature(expectedId)
             -- Use the real spawn gambits with a healthy party, and isolate TP from melee.
             xi.test.world:setSetting('map.TRUST_TP_MULTIPLIER', 1.0)
@@ -536,6 +599,119 @@ describe('Iroha II developed jobs', function()
             assertOffensiveSignature(actions, hp)
             local chain = assert(mob:getStatusEffect(xi.effect.SKILLCHAIN))
             assert(chain:getTier() == 3 and chain:getPower() == xi.skillchainType.LIGHT)
+        end)
+
+        describe('Iroha II Meikyo Shisui TP spending', function()
+            local function useMeikyo()
+                assert(iroha:isDevelopedTrust() and iroha:getWeaponSkillType(xi.slot.MAIN) == xi.skill.POLEARM)
+                iroha:setMod(xi.mod.TP_BONUS, 0)
+                iroha:setMod(xi.mod.CONSERVE_TP, 0)
+                iroha:setTP(0)
+                assert(owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.MEIKYO_SHISUI))
+                xi.test.world:tickEntity(iroha)
+                xi.test.world:skipTime(2)
+                assert(iroha:hasStatusEffect(xi.effect.MEIKYO_SHISUI) and iroha:getTP() == 3000)
+                assert(iroha:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL))
+            end
+
+            local function finishSkill(listener, skillId, recipient, category, start)
+                local finish
+                iroha:addListener('WEAPONSKILL_USE', listener, function(actor, target, skill, effectiveTP, action, result)
+                    if target:getID() == recipient:getID() then
+                        assert(not finish and actor:getID() == iroha:getID() and skill:getID() == skillId)
+                        assert(action:getCategory() == category)
+                        finish = { effectiveTP = effectiveTP, remainingTP = actor:getTP(), result = result }
+                    end
+                end)
+
+                start()
+                for _ = 1, 8 do
+                    xi.test.world:skipTime(1)
+                    if finish then
+                        break
+                    end
+                end
+
+                iroha:removeListener(listener)
+                assert(finish and finish.result > 0, 'the actual native action must finish on the expected recipient')
+                assert(finish.remainingTP == iroha:getTP(), 'the final TP must match the native finish event')
+                return finish
+            end
+
+            it('preserves ordinary polearm weapon-skill TP spending during Meikyo Shisui', function()
+                stub('xi.combat.physicalHitRate.getPhysicalHitRate', 1)
+                stub('xi.combat.physical.calculateMeleePDIF', 3)
+                stub('xi.combat.physical.isParried', false)
+                stub('xi.combat.physical.isGuarded', false)
+                stub('xi.combat.physical.isBlocked', false)
+
+                useMeikyo()
+                local skillId = xi.weaponskill.LEG_SWEEP
+                for _, expectedTP in ipairs({ 3000, 2000, 1000 }) do
+                    assert(iroha:getTP() == expectedTP)
+                    local hp = mob:getHP()
+                    local finish = finishSkill('IROHA_MEIKYO_POLEARM', skillId, mob, xi.action.category.WEAPONSKILL_FINISH, function()
+                        assert(owner.actions:useTrustWeaponskill(iroha, mob, skillId))
+                    end)
+
+                    assert(mob:getHP() < hp and finish.effectiveTP == expectedTP and finish.remainingTP == expectedTP - 1000)
+                    xi.test.world:skipTime(3)
+                end
+            end)
+
+            it('preserves the recovery TP drain and actual healing of Rise from Ashes during Meikyo Shisui', function()
+                useMeikyo()
+                owner:setMod(xi.mod.REGEN, 0)
+                owner:setHP(math.floor(owner:getMaxHP() / 2))
+                local hp = owner:getHP()
+                local skillId = 3738
+                local finish = finishSkill('IROHA_MEIKYO_RISE', skillId, owner, xi.action.category.MOBABILITY_FINISH, function()
+                    iroha:useMobAbility(skillId, iroha)
+                end)
+
+                assert(owner:getHP() == hp + finish.result)
+                assert(finish.effectiveTP == 3000 and finish.remainingTP == 0)
+            end)
+
+            it('uses three offensive Amatsu signatures for 1000 TP each during Meikyo Shisui', function()
+                useMeikyo()
+                for index, skillId in ipairs({ 3733, 3734, 3736 }) do
+                    local expectedTP = (4 - index) * 1000
+                    local hp = mob:getHP()
+                    assert(iroha:getTP() == expectedTP)
+                    local finish = finishSkill('IROHA_MEIKYO_AMATSU', skillId, mob, xi.action.category.MOBABILITY_FINISH, function()
+                        iroha:useMobAbility(skillId, mob)
+                    end)
+
+                    assert(mob:getHP() < hp and finish.effectiveTP == expectedTP and finish.remainingTP == expectedTP - 1000)
+                    xi.test.world:skipTime(3)
+                end
+            end)
+
+            it('preserves TP for a rejected Suien during Meikyo Shisui', function()
+                useMeikyo()
+                local hp = mob:getHP()
+                local skillId = 3737
+                local entered = false
+                iroha:addListener('WEAPONSKILL_STATE_ENTER', 'IROHA_MEIKYO_REJECT', function(_, abilityId)
+                    if abilityId == skillId then
+                        entered = true
+                    end
+                end)
+
+                assert(iroha:addStatusEffect(xi.effect.AMNESIA, { power = 1, duration = 30, origin = mob }))
+                iroha:useMobAbility(skillId, mob)
+                xi.test.world:skipTime(2)
+                assert(not entered and iroha:getTP() == 3000 and mob:getHP() == hp)
+                assert(iroha:delStatusEffect(xi.effect.AMNESIA))
+                iroha:removeListener('IROHA_MEIKYO_REJECT')
+
+                local finish = finishSkill('IROHA_MEIKYO_SUIEN', skillId, mob, xi.action.category.MOBABILITY_FINISH, function()
+                    iroha:useMobAbility(skillId, mob)
+                end)
+
+                assert(mob:getHP() < hp and finish.effectiveTP == 3000 and finish.remainingTP == 2000)
+            end)
         end)
 
         local function resonance(kind, seconds)
