@@ -43,6 +43,21 @@ local function addGambits(mob)
     end
 
     for _, cleanse in ipairs(cleanses) do
+        -- Higher-priority heals and cleanses run before this optional setup.
+        if cleanse[1] == xi.effect.BLINDNESS then
+            mob:addGambit(ai.t.PARTY, {
+                { ai.c.STATUS, xi.effect.BLINDNESS },
+                { ai.c.NOT_STATUS, xi.effect.DIVINE_CARESS_II },
+                { ai.c.HPP_GTE, 65 },
+                { ai.c.CASTER_HPP_GTE, 65 },
+                { ai.c.CASTER_MPP_GTE, 20 },
+                { ai.c.CASTER_NOT_STATUS, xi.effect.DIVINE_CARESS_I },
+                { ai.c.CASTER_NOT_STATUS, xi.effect.SILENCE },
+                { ai.c.CASTER_NOT_STATUS, xi.effect.MUTE },
+                { ai.c.CASTER_NOT_STATUS, xi.effect.OMERTA },
+            }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.DIVINE_CARESS })
+        end
+
         mob:addGambit(ai.t.PARTY, { ai.c.STATUS, cleanse[1] }, { ai.r.MA, ai.s.SPECIFIC, cleanse[2] })
     end
 
@@ -61,6 +76,12 @@ local function addGambits(mob)
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.PROTECT }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.PROTECTRA_V }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.SHELL }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.SHELLRA_V }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 85 }, { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.RERAISE } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.RERAISE_IV })
+    -- Maintain melee support after higher-priority combat and recovery actions.
+    mob:addGambit(ai.t.SELF, {
+        { ai.c.MPP_GTE, 55 },
+        { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.AUSPICE },
+    }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.AUSPICE })
+
     mob:setTrustTPSkillSettings(ai.tp.CLOSER_UNTIL_TP, ai.s.HIGHEST, 3000)
 end
 

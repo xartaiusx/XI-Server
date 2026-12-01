@@ -83,6 +83,7 @@
 #include "map/packets/c2s/0x11c_party_request.h"
 #include "map/party.h"
 #include "map/status_effect_container.h"
+#include "map/utils/trust_job_development.h"
 #include "map/utils/trustutils.h"
 #include "map/utils/zoneutils.h"
 #include "packets/c2s/0x015_pos.h"
@@ -266,6 +267,12 @@ bool CLuaClientEntityPairActions::hasTrustSpell(CLuaBaseEntity* actor, SpellID s
            std::ranges::contains(spells->m_naList, spellId) ||
            std::ranges::contains(spells->m_raiseList, spellId) ||
            std::ranges::contains(spells->m_severeList, spellId);
+}
+
+bool CLuaClientEntityPairActions::hasTrustAbility(CLuaBaseEntity* actor, uint16 abilityId) const
+{
+    auto* trust = FixtureTrust(parent_, actor, actor);
+    return trust && abilityId < MAX_ABILITY_ID && trustdevelopment::CanUseAbility(trust, ability::GetAbility(abilityId));
 }
 
 bool CLuaClientEntityPairActions::useTrustAbility(CLuaBaseEntity* actor, CLuaBaseEntity* target, ABILITY abilityId) const
@@ -1551,6 +1558,7 @@ void CLuaClientEntityPairActions::Register()
     SOL_REGISTER("useAbility", CLuaClientEntityPairActions::useAbility);
     SOL_REGISTER("useTrustSpell", CLuaClientEntityPairActions::useTrustSpell);
     SOL_REGISTER("hasTrustSpell", CLuaClientEntityPairActions::hasTrustSpell);
+    SOL_REGISTER("hasTrustAbility", CLuaClientEntityPairActions::hasTrustAbility);
     SOL_REGISTER("useTrustAbility", CLuaClientEntityPairActions::useTrustAbility);
     SOL_REGISTER("useTrustWeaponskill", CLuaClientEntityPairActions::useTrustWeaponskill);
     SOL_REGISTER("flushEquipmentBatch", CLuaClientEntityPairActions::flushEquipmentBatch);

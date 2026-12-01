@@ -843,6 +843,93 @@ describe('Valaineral developed jobs', function()
         assert(state.count(xi.jobAbility.BERSERK) == 0)
     end)
 
+    local wakeCases =
+    {
+        { name = 'wakes a full-HP party member from Sleep I', effect = xi.effect.SLEEP_I, wakes = true },
+        { name = 'wakes a full-HP party member from Sleep II', effect = xi.effect.SLEEP_II, wakes = true },
+        { name = 'wakes a full-HP party member from Lullaby', effect = xi.effect.LULLABY, wakes = true },
+        { name = 'does not cast Cure for an awake full-HP party member' },
+        { name = 'preserves legacy Cure for Sleep I', effect = xi.effect.SLEEP_I, wakes = true, legacy = true },
+        { name = 'preserves the legacy Sleep II choice', effect = xi.effect.SLEEP_II, legacy = true },
+        { name = 'preserves the legacy Lullaby choice', effect = xi.effect.LULLABY, legacy = true },
+    }
+
+    for _, test in ipairs(wakeCases) do
+        it(test.name, function()
+            local developed = not test.legacy
+            xi.test.world:setSetting('main.TRUST_JOB99_VALAINERAL', developed)
+            xi.test.world:setSeed(123456)
+            local owner, val = spawn(99, true)
+            assert(val:isDevelopedTrust() == developed)
+            local mob = target(owner)
+            local spellId = xi.magic.spell.CURE
+            local cureCost = GetSpell(spellId):getMPCost()
+
+            val:setMobMod(xi.mobMod.NO_MOVE, 1)
+            mob:setMobMod(xi.mobMod.NO_MOVE, 1)
+            val:setPos(owner:getXPos() + 0.5, owner:getYPos(), owner:getZPos())
+            owner:setHP(owner:getMaxHP())
+            val:setHP(val:getMaxHP())
+
+            -- Satisfy the earlier defensive buffs and leave enough MP for Cure only.
+            for _, effect in ipairs({ xi.effect.SENTINEL, xi.effect.MAJESTY, xi.effect.PALISADE }) do
+                assert(val:addStatusEffect(effect, { duration = 120, origin = val }))
+            end
+
+            assert(mob:addStatusEffect(xi.effect.FLASH, { duration = 120, origin = owner }))
+            for _, mod in ipairs({ xi.mod.REFRESH, xi.mod.CONSERVE_MP, xi.mod.MP_COST_REDUCTION, xi.mod.NO_SPELL_MP_DEPLETION }) do
+                val:setMod(mod, 0)
+            end
+
+            val:setMP(cureCost)
+            val:setTP(0)
+            assert(cureCost == 8 and val:getMP() == cureCost and not val:hasRecast(xi.recast.MAGIC, spellId))
+
+            local starts = 0
+            local finishes = 0
+            val:addListener('MAGIC_START', 'JOB99_VAL_WAKE_START', function(caster, recipient, spell)
+                if spell:getID() == spellId then
+                    assert(caster:getID() == val:getID() and recipient:getID() == owner:getID())
+                    assert(owner:getHP() == owner:getMaxHP() and val:getMP() == cureCost)
+                    starts = starts + 1
+                end
+            end)
+
+            val:addListener('MAGIC_USE', 'JOB99_VAL_WAKE_FINISH', function(caster, recipient, spell)
+                if spell:getID() == spellId then
+                    assert(caster:getID() == val:getID() and recipient:getID() == owner:getID())
+                    assert(spell:getMPCost() == cureCost and val:getMP() == 0)
+                    finishes = finishes + 1
+                end
+            end)
+
+            engageWithoutOwnerSwings(owner, val, mob)
+            if test.effect then
+                assert(owner:addStatusEffect(test.effect, { power = 1, duration = 60, origin = mob }))
+            end
+
+            for _ = 1, 15 do
+                xi.test.world:skipTime(1)
+                if finishes > 0 then
+                    break
+                end
+            end
+
+            val:removeListener('JOB99_VAL_WAKE_START')
+            val:removeListener('JOB99_VAL_WAKE_FINISH')
+            assert(owner:getHP() == owner:getMaxHP())
+            if test.wakes then
+                assert(starts == 1 and finishes == 1 and not owner:hasStatusEffect(test.effect),
+                    'the actual gambit must complete one native Cure and remove the specific sleep effect')
+                assert(val:getMP() == 0 and val:hasRecast(xi.recast.MAGIC, spellId))
+            else
+                assert(starts == 0 and finishes == 0 and val:getMP() == cureCost)
+                assert(not val:hasRecast(xi.recast.MAGIC, spellId))
+                assert(not test.effect or owner:hasStatusEffect(test.effect))
+            end
+        end)
+    end
+
     it('rejects another fixture owner using the test-only action adapter', function()
         local owner, val = spawn()
         local stranger = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, job = xi.job.PLD, level = 99 })

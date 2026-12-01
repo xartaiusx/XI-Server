@@ -1593,7 +1593,20 @@ xi.mobskills.mobStatusEffectMove = function(mob, target, typeEffect, power, tick
         local resistRate = xi.combat.magicHitRate.calculateResistRate(mob, target, maccParams)
         if resistRate >= 0.25 then
             local totalDuration = math.floor(duration * resistRate)
-            target:addStatusEffect(typeEffect, { power = power, duration = totalDuration, origin = mob, tick = tick, subType = subType, subPower = subPower, tier = tier })
+            local caress     = xi.effect.DIVINE_CARESS_II
+            local sourceType = xi.effectSourceType.DEVELOPED_TRUST
+            local sourceId   = xi.magic.spell.IROHA_II
+            local protection = target:getStatusEffectBySource(caress, sourceType, sourceId)
+            local matchesProtection = protection and protection:getSubPower() == typeEffect
+
+            local applied = target:addStatusEffect(typeEffect, { power = power, duration = totalDuration, origin = mob, tick = tick, subType = subType, subPower = subPower, tier = tier })
+            if
+                not applied and
+                matchesProtection and
+                not target:getStatusEffectBySource(caress, sourceType, sourceId)
+            then
+                return xi.msg.basic.SKILL_NO_EFFECT
+            end
 
             return xi.msg.basic.SKILL_ENFEEB_IS
         end

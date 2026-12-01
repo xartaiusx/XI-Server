@@ -475,14 +475,14 @@ bool CAttack::CheckCounter()
     if (m_victim->getMod(xi::Mod::SEIGAN_COUNTER_BONUS) > 0 &&
         (dynamic_cast<CCharEntity*>(m_victim) != nullptr || trustdevelopment::IsEnabled(dynamic_cast<CTrustEntity*>(m_victim))))
     {
-        // Seigan counters at one quarter of the Zanshin rate with a two-handed weapon.
+        // Seigan counters use a fraction of the Zanshin rate with a two-handed weapon.
         const auto* weapon = dynamic_cast<CItemWeapon*>(m_victim->m_Weapons[SLOT_MAIN]);
         if (weapon && weapon->isTwoHanded() && m_victim->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Seigan, 0))
         {
             const auto merit   = m_victim->objtype == TYPE_TRUST ? trustdevelopment::GetMeritValue(m_victim, xi::Merit::ZanshinAttackRate)
                                                                  : battleutils::GetMeritValue(m_victim, xi::Merit::ZanshinAttackRate);
             const auto zanshin = m_victim->getMod(xi::Mod::ZANSHIN) + merit;
-            seiganChance       = static_cast<uint16>(std::clamp(zanshin, 0, 100) / 4);
+            seiganChance       = trustdevelopment::GetHassoSeiganZanshinChance(m_victim, zanshin);
         }
     }
 

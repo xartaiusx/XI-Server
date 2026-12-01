@@ -60,6 +60,7 @@ When a status effect is gained twice on a player. It can do one or more of the f
 #include "latent_effect_container.h"
 #include "monstrosity.h"
 #include "notoriety_container.h"
+#include "spell.h"
 #include "status_effect_container.h"
 
 #include "enums/msg_std.h"
@@ -70,6 +71,7 @@ When a status effect is gained twice on a player. It can do one or more of the f
 #include "utils/itemutils.h"
 #include "utils/petutils.h"
 #include "utils/puppetutils.h"
+#include "utils/zoneutils.h"
 
 namespace effects
 {
@@ -499,6 +501,25 @@ bool CStatusEffectContainer::AddStatusEffect(std::unique_ptr<CStatusEffect> PSta
 
     if (CanGainStatusEffect(PStatusEffect))
     {
+        const auto originId = PStatusEffect->GetOriginID();
+        if (statusId <= static_cast<uint16>(xi::StatusEffect::Plague) && originId != 0 && originId != m_POwner->id)
+        {
+            constexpr uint16 caressSource = static_cast<uint16>(SpellID::Iroha_II);
+            constexpr auto   protection   = xi::StatusEffect::DivineCaressIi;
+            const auto*      caress       = GetStatusEffectBySource(protection, SOURCE_DEVELOPED_TRUST, caressSource);
+            if (caress && caress->GetSubPower() == statusId && caress->GetStartTime() + caress->GetDuration() > timer::now())
+            {
+                // The qualified scope is an ailment from a hostile mob in this zone.
+                const auto* origin = dynamic_cast<const CBattleEntity*>(zoneutils::GetEntity(originId, TYPE_MOB));
+                if (origin && origin->id == originId && origin->getZone() == m_POwner->getZone() &&
+                    origin->allegiance != m_POwner->allegiance)
+                {
+                    DelStatusEffectBySource(protection, SOURCE_DEVELOPED_TRUST, caressSource);
+                    return false;
+                }
+            }
+        }
+
         // check for minimum duration
         if (PStatusEffect->GetDuration() < effects::EffectsParams[static_cast<uint16>(statusId)].MinDuration)
         {

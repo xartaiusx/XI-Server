@@ -160,6 +160,13 @@ void CMobSkillState::SpendCost()
             // Monstrosity skills each cost a fixed amount rather than the whole TP bar, paid when the skill fires.
             m_spentTP = m_tpCostOverride.value();
         }
+        else if (trustdevelopment::IsIrohaSignature(m_wsid) && m_PSkill->getValidTargets() == TARGET_ENEMY &&
+                 m_PEntity->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::MeikyoShisui))
+        {
+            // Offensive Amatsu skills use current TP for the effect and spend 1,000 TP.
+            m_spentTP = m_PEntity->health.tp;
+            m_PEntity->addTP(-1000);
+        }
         else if (m_PEntity->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Sekkanoki))
         {
             m_spentTP = m_PEntity->addTP(-1000);

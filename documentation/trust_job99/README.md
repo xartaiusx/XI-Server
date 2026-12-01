@@ -1,41 +1,107 @@
 # Trust job99 catalogs
 
-[Valaineral](valaineral.json) is a default-off source candidate. [Iroha II](iroha_ii.json) is inactive preparation. Neither catalog is native test, deployment, gameplay acceptance, or a complete verified retail Trust roster.
+Mochirii's two developed Trust profiles are **Valaineral PLD99/WAR99** and
+**Iroha II SAM99/WHM99**. Valaineral leads with Paladin tanking and uses
+Warrior actions to support enmity and mitigation. Iroha II leads with Samurai
+weapon skills and skillchains. Her White Mage actions take priority when the
+party needs urgent healing, cleansing or revival.
 
-The catalogs project the independently reviewed source audit of base `02c7f2f7729161b1fd3e9588bc28f7c1c652b02a` (audit SHA256 `bb9f5f2bd284f81e883f849c971ef81fb8915c7d28572482d05e603f12c832c1`). `source_layers` separates native base, enrolled overrides, and this candidate. `source_files` pins the public source files; each entry retains its source line. SQL catalog rows and active definitions are distinguished from commented placeholders, actual learning, current weapon admission, and runtime use. Native loaders are recorded explicitly; merits use the loaded YAML dataset, while the action/trait/skill catalogs use their recorded SQL loaders.
+Each profile has its own opt-in setting, `main.TRUST_JOB99_VALAINERAL` or
+`main.TRUST_JOB99_IROHA_II`. The shipped defaults are off. The developed
+profiles give both jobs level-99 main-job action privileges, selected legal
+merits and eligible rank-20 job-point effects as a Mochirii extension. Actions still require the
+appropriate modeled weapon, resources, stance, recast, target and range.
+Valaineral retains his sword, shield and Uriel Blade. Iroha II models a
+two-handed polearm and retains her signature Flare II.
 
-Developed Valaineral has 24 normal PLD spells plus gift Enlight II (855), 25 PLD/WAR JAs, 20 trait families, 19 trained skill families, and 102 job weapon-skill entries. Unqualified Banish III (30) is excluded only from this developed PLD/WAR catalog and admission; its historical entry, legacy Valaineral behavior, shared SQL and PC learning remain unchanged. This qualification does not claim universal retail absence. Equipment-only entries remain separate. The full learned catalog includes actions for other weapons, while current Sword admission is narrower. Uriel remains a signature. The measured Enlight II result at 460 skill is an unresolved observation, not a threshold; the candidate code branches at 500. No formula or stat change is included.
+Native stat scaling follows the summon level below 99. At 99, the existing
+weighted item-level calculation feeds a separate stat level capped at 119.
+Action levels remain 99, and the native skill table caps at 99. Shield Barrier
+uses the approved modeled +130 DEF contribution to eligible Protect at stat
+level 119. Other stat levels remain open for retail measurement.
+[Square Enix Trust scaling and roles](https://we-are-vanadiel.finalfantasyxi.com/post/?id=922&lang=en) ·
+[Valaineral update](https://forum.square-enix.com/ffxi/threads/58672) ·
+[Iroha II polearm update](https://forum.square-enix.com/ffxi/threads/64115) ·
+[Job-point gifts](https://forum.square-enix.com/ffxi/threads/45366)
 
-Iroha II has 112 ordinary WHM spells, 23 SAM/WHM JAs, 15 trait families, 15 trained skill families, and 56 job weapon-skill entries. Reraise IV (848) is defined with zero job bytes and needs its qualified gift adapter; Full Cure (893) is not actively defined. Flare II (205) is a signature exception, not a third BLM job. Active signature-named 373x records are unassigned, unqualified catalog rows without confirmed action implementations. The current native pool models Sword (3); the intended polearm identity requires a reviewed repair. Store TP, Overwhelm, Cure cast-time and other consumers remain visible preparation blockers. No Iroha activation setting is introduced; Valaineral's flag cannot activate its unapproved profile.
+## Historical source inventories
 
-The approved extension gives both assigned jobs main-job 99 privilege and literal 99/99 fields. Use still requires the correct weapon, native MP/TP, selected legal merit unlocks, status/stance, target, range, recast and charges. Catalog entries reference `entry_contracts` for these shared conditions. Availability for the current weapon does not establish or erase learning. These four jobs grant no pet-command catalog. No player spellbook, inventory, merits, jobs, or progression is changed by a Trust profile.
+The [Valaineral](valaineral.json) and [Iroha II](iroha_ii.json) catalogs
+preserve the October 28, 2026 source audit at
+`02c7f2f7729161b1fd3e9588bc28f7c1c652b02a`. The JSON entries retain their
+source pins, evidence class, prerequisites and candidate status as of that
+audit. Activation, placeholder and test status fields within the JSON describe
+that snapshot. Read the current implementation for action admission and the
+verification checklist below for later evidence.
 
-Autonomous decisions prioritize each approved Trust's sourced primary role and documented signature behavior. Secondary-job actions support that role, with legal emergency recovery taking priority when its native conditions are met; full access does not require indiscriminate or counterproductive action use. Both jobs retain their main-job action privileges, ordinary prerequisites and shared SP recasts. This policy does not verify another variant's job assignment or activate another Trust.
+## How the developed Trusts choose actions
 
-Stats keep the existing native formulas and multipliers with a separate cached stat level: the regular summon-level snapshot below 99, otherwise 99 plus the native weighted item-level difference, capped at 119. Support contributes at half the stat level; its action level remains 99. The native skill table still caps at 99. Existing earned native progression and modifiers are preserved; no passive player gift-stat or ML package is added. This does not claim an exact Square Enix formula or raw player-stat parity.
+- **Valaineral** prioritizes Invincible or Intervene when endangered, Cover
+  for a threatened ally in valid geometry, and Shield Bash or Fealty when
+  the enemy prepares an eligible action. Provoke and Flash support enmity.
+  Defensive buffs, cures and waking sleeping allies take precedence over
+  optional Warrior offense. Berserk and Aggressor require off-tank conditions.
+- **Iroha II** prioritizes urgent healing, waking and cleansing before
+  Samurai actions. Hasso supports offense, while Seigan and Third Eye
+  respond to active tanking. She uses polearm skillchains and reserves Flare II
+  for a compatible fire burst. Protectra, Shellra, Reraise and Auspice upkeep
+  require sufficient MP and a missing or expiring effect where applicable.
+- **Conditional access.** Both profiles keep eligible actions outside their
+  autonomous rotations. The native action gates still apply. Travel is a
+  summoner request. Passive traits apply through the native trait path, and
+  weapon-specific skills require the appropriate modeled weapon.
 
-The ordinary 17-Trust alliance extension is separate and defaults off. It retains exact authorized Twills admission and ordinary idle-mode guards. QA and retail-control evidence lanes remain distinct. That extension does not activate Valaineral's job profile or any unapproved variant; the per-Trust job setting also defaults off.
+## Verification checklist
 
-Ordinary 17-Trust gameplay uses one server combat roster: Twills and all seventeen owned Trusts. Party selectors and party support consider that shared roster. The three groups of six are client packet/display projections and do not divide combat support into three parties. Native action target/context checks remain in use, and recipients in qualified ordinary or developed-Trust lanes obey the native AoE radius. This shared group/support scope is a Mochirii extension; exact retail subparty eligibility is not claimed.
-
-Completed ordinary party abilities and spells with more than fifteen recipients retain the full native action and send ordered packet batches, each limited to fifteen targets and 256 padded bytes. Effects, resources, recasts, enmity and action listeners execute once. This transport extension applies only to the authorized ordinary roster; existing QA and other actors retain their native packet path. Packet fixtures remain candidate evidence until actually executed.
-
-The Valaineral JSON now records the candidate source audit of all 20 PLD/WAR JP consumers and selected merit formulas. Intervene applies actual physical HP damage; Invincible adds static CE; Sentinel and actual divine casts compose qualified special enmity; Holy Circle fills missing damage consumers using source-type 6 cast provenance. Existing spell/BLU/breath consumers receive no duplicate term. These are source candidates with unrun native fixtures. Restraint retains the native accumulation factor 1.4, which does not establish 40% less time to cap. Double Attack JP is currently qualified in source only for native DOUBLE swings; WS multi-attack scope is unverified. Holy Circle preserves recipient-based JP initialization, so the accepted model gives Valaineral 35 resistance and an ordinary recipient without PLD JP 15; caster-wide JP propagation and exact retail units/rounding remain unresolved. Hybrid magic inherits its adjusted physical component once. None of this claims retail numerical parity.
-
-The Fencer critical-weapon-skill adapter delegates current modeled-weapon eligibility to the existing native Trust helper; the PC equipment path remains unchanged. Item-only fixtures cover one-handed/empty-or-shield admission and two-handed/H2H/offhand rejection, while native Lua fixture sources cover an actual Vorpal Blade completion, disabled/unapproved Trust rejection and real PC equipment. These new fixtures are not successful execution evidence. The Shield Barrier candidate uses the human-approved modeled shield DEF130 only for developed Valaineral at current stat level119 with native modeled-shield presence. Protect separately checks the trait and consumes this getter once; the PC inventory path and normal recipient modifiers remain native. Other levels remain unchanged. No player shield item, passive DEF grant or interpolated curve is assigned. Equipment refresh changes future eligibility while preserving an already-landed Protect snapshot.
-
-[July2020](https://forum.square-enix.com/ffxi/threads/57008) documents Shield Barrier and Majesty Protect AoE. The [November2021 announcement](https://forum.square-enix.com/ffxi/threads/58758) and [update](https://forum.square-enix.com/ffxi/threads/58770) describe a system-side shield upgrade, including Valaineral, at summoner item level100 or higher. [Geriond's September2022 observation](https://www.ffxiah.com/forum/topic/29127/random-question-thread-ffxi-related/753/) reports ProtectV350,130 above normal, without a stated summoner item level. The exact119-only model is an explicit user choice; these sources do not establish a retail shield DEF curve. New native fixture sources cover actual Majesty AoE effects, gated rejection, real PC inventory and scaling round trips; successful execution and live observation remain separate requirements.
-
-Optional ordinary verification uses the existing native map logger, with bounded record shapes and an independent conservative 64 MiB charged budget. Capture requires `logging.LOG_INFO`, `main.ENABLE_TRUST_ACTION_LOG`, `main.TRUST_ACTION_LOG_PACKET_RESULTS`, `main.TRUST_ACTION_LOG_MAP_ECHO`, the matching `main.TRUST_ACTION_LOG_PLAYER`, and valid ordinary Twills entitlement/state admission. Truncation disables only this trace. Native Raise-finish records supplement HP/MP and animation with Weakness/Reraise fields; the record's presence alone is not revival acceptance. No additional file writer or QA session is created.
-
-Primary sources: [Square Enix's March 2026 Trust/AEP guide](https://we-are-vanadiel.finalfantasyxi.com/post/?id=922&lang=en), [October 11, 2021 Valaineral adjustments](https://forum.square-enix.com/ffxi/threads/58672?p=639171&viewfull=1#post639171), [official gift tables](https://forum.square-enix.com/ffxi/threads/45366), and [Windower job-point resources at 5f22f380](https://github.com/Windower/Resources/blob/5f22f380618a15b9895d3151f8be62539a2a20ed/resources_data/job_points.lua). Client resources supply labels and per-rank descriptions; they do not establish complete formulas, ordering or party propagation. The JSON records dates, source scope, community references and fetch limitations. Full developed 99/99 catalogs and Trust revival remain approved Mochirii extensions.
-
-All implementation/test fields are candidate or not-run at this catalog snapshot. Source presence, native definition rows and fixture code are not successful execution. Per-Trust qualification and the protected release, backup/restore, isolation and gameplay gates still apply. Valaineral must be accepted before Iroha II activation.
+- [x] **Accepted baseline.** Signed [PR 91](https://github.com/xartaiusx/XI-Server/pull/91)
+  at `bc25998c16d0c1f93308c90d255cdb75a06599f9` qualified native actions
+  on Linux, macOS and Windows Debug and passed CodeQL. Live play on that build
+  verified Iroha II's Asylum and Auspice effects. Earlier accepted releases
+  recorded ordinary engagement, both roles and revival in three-member play.
+- [x] **Divine Caress component.** Isolated native tests verified the
+  220-second one-use ward for a matching ailment after a successful native
+  cleanse, including an eligible secondary AoE recipient. Tests also covered
+  failed Cursna, a hostile mob skill's packet result, and the conditional
+  Blindna AI sequence. [Duration update](https://forum.square-enix.com/ffxi/threads/11231) ·
+  [AoE recipient clarification](https://forum.square-enix.com/ffxi/threads/21525-%E5%A5%B3%E7%A5%9E%E3%81%AE%E6%84%9B%E6%92%AB%E3%82%92%E8%AA%BF%E6%95%B4%E3%81%97%E3%81%A6%E3%81%BB%E3%81%97%E3%81%84%E3%80%82/page2) ·
+  [Doom and job-point observations](https://wiki.ffo.jp/html/21071.html)
+- [x] **Hasso and Seigan component.** Isolated native tests verified Iroha
+  II's developed 35% stance fraction, the legacy 25% Hasso control, and
+  preserved raw Zanshin and the separate +40 follow-up attack bonus.
+  [LandSandBoat stance gift correction](https://github.com/LandSandBoat/server/commit/881d1891c478af8cdfefcba70dd13e8341dff9ec)
+- [x] **Isolated pilot checks.** The combined feature run passed 128 C++
+  and 224 Lua cases. Both native learned lists matched their full approved
+  sets (25 spells for Valaineral and 112 for Iroha II). The run verified
+  Iroha's Solace Sacrifice transfer, self-target rejection and Auspice
+  choice at 55% MP, including the lower-MP and active-buff controls.
+  [Testing guide](../../docs/wiki/Testing.md#trust-pilot-checks)
+- [x] **Combat regressions.** Isolated native fixtures verified the four
+  offensive Amatsu signatures under Meikyo Shisui, including TP spending
+  across three actions and a rejected action. Rise from Ashes retains its
+  existing cost. Developed Valaineral wakes full-health allies from Sleep I,
+  Sleep II and Lullaby. The fixtures also cover awake allies and legacy rules.
+- [ ] **Hosted checks and live acceptance.** Run required checks on the
+  exact release revision and verify the autonomous choices and effects in
+  representative three-member play.
+- [ ] **Open mechanics.** Retail measurements are pending for the full
+  modeled shield curve and Rise from Ashes' precise recovery coefficients.
+  Divine Caress against originless effects, Sacrosanctity's decay behavior
+  and Animus Misery's stored-damage effects also need evidence. Ranked
+  Auspice miss accuracy, the exact Solace Sacrifice transfer cap, and
+  additional conditional AI choices remain open.
 
 ## Iroha II recovery and travel
 
-Mochirii restores MP with Rise from Ashes independently of the HP actually healed. The provisional MP budget is one quarter of the recipient's maximum HP, rounded down and capped at missing MP. Retail players report MP recovery, and the documented measurements leave its exact formula unresolved. [Retail recovery observation](https://www.ffxiah.com/forum/topic/58159/cloud-of-darkness-htbf/11/)
+The provisional Mochirii MP budget for Rise from Ashes is one quarter of the
+recipient's maximum HP, rounded down and capped at missing MP. The award
+uses the recipient's missing MP independently of actual HP recovered.
+[Retail recovery observation](https://www.ffxiah.com/forum/topic/58159/cloud-of-darkness-htbf/11/)
 
-Enter `/p !irohatravel help` to list the nine destinations. Mochirii's Windower profile routes this command to the server even in a Trust-only party. Without the addon, use `!irohatravel help` directly in chat.
-
-In authorized ordinary Trust gameplay, `/p !irohatravel holla` asks Twills' own developed Iroha II to cast Teleport-Holla. Twills needs the matching Gate Crystal and must be in range and out of combat. Iroha II uses her own MP and normal spell timing. The spell transports Twills alone. [Gate Crystals](https://ffxiclopedia.fandom.com/wiki/Gate_Crystals) · [Square Enix Recall update](https://www.playonline.com/pcd/update/ff11us/20080311cPxl31/detail.html)
+Enter `/p !irohatravel help` to list the nine destinations. Mochirii's Windower
+profile routes the party command. Use `!irohatravel help` directly in chat
+without the addon. In eligible ordinary play, `/p !irohatravel holla` asks the
+summoner's own developed Iroha II to cast Teleport-Holla. The summoner needs
+the matching Gate Crystal and must be in range and out of combat. Iroha II
+uses her own MP and normal spell timing. The spell transports the requester.
+[Gate Crystals](https://ffxiclopedia.fandom.com/wiki/Gate_Crystals) ·
+[Square Enix Recall update](https://www.playonline.com/pcd/update/ff11us/20080311cPxl31/detail.html)

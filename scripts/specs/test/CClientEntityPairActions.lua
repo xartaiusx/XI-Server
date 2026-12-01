@@ -56,6 +56,14 @@ end
 function CClientEntityPairActions:hasTrustSpell(trust, spellId)
 end
 
+---Read-only native developed-profile ability eligibility for a currently owned fixture Trust.
+---Does not check targeting, resources, or recast readiness.
+---@param trust CBaseEntity?
+---@param abilityId integer
+---@return boolean
+function CClientEntityPairActions:hasTrustAbility(trust, abilityId)
+end
+
 ---@param trust CBaseEntity
 ---@param target CBaseEntity
 ---@param abilityId xi.jobAbility
