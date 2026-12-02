@@ -130,6 +130,34 @@ void TracePetInsert(bool testServer, const CBaseEntity* entity, std::string_view
               << std::flush;
 }
 
+void TracePetMap(bool testServer, xi::ZoneId zone, const EntityList_t& pets, uint16 targetIndex, std::string_view phase)
+{
+    if (!testServer || zone != xi::ZoneId::WestRonfaure)
+    {
+        return;
+    }
+
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_PET_SPAWN_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled)
+    {
+        return;
+    }
+
+    static std::atomic_uint32_t markerCount{ 0 };
+    if (markerCount.fetch_add(1, std::memory_order_relaxed) >= 160)
+    {
+        return;
+    }
+
+    std::cout << "[XI_TEST_PET_MAP] " << phase << " key=" << targetIndex
+              << " size=" << pets.size() << " buckets=" << pets.bucket_count() << '\n'
+              << std::flush;
+}
+
 inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
 {
     const float verticalDistance = target->loc.p.y - source->loc.p.y - VERTICAL_RENDER_DISTANCE_OFFSET;
@@ -378,7 +406,9 @@ void CZoneEntities::InsertPET(CBaseEntity* PPet)
     TracePetInsert(config_.isTestServer, PPet, "ID_ROUTE_END");
 
     TracePetInsert(config_.isTestServer, PPet, "ZONE_LIST_BEGIN");
+    TracePetMap(config_.isTestServer, m_zone->GetID(), m_petList, PPet->targid, "INSERT_BEGIN");
     m_petList[PPet->targid] = PPet;
+    TracePetMap(config_.isTestServer, m_zone->GetID(), m_petList, PPet->targid, "INSERT_END");
     TracePetInsert(config_.isTestServer, PPet, "ZONE_LIST_END");
 
     TryAddToNearbySpawnLists(PPet);
@@ -2150,7 +2180,9 @@ auto CZoneEntities::ZoneServer(timer::time_point tick) -> Task<void>
         if (auto itr = m_petList.find(PPet->targid); itr != m_petList.end())
         {
             onEntityDespawned(itr->second);
+            TracePetMap(config_.isTestServer, m_zone->GetID(), m_petList, PPet->targid, "ERASE_BEGIN");
             m_petList.erase(itr);
+            TracePetMap(config_.isTestServer, m_zone->GetID(), m_petList, PPet->targid, "ERASE_END");
             m_dynamicTargIdsToDelete.emplace_back(PPet->targid, timer::now());
             destroy(PPet);
         }
