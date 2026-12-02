@@ -40,6 +40,11 @@
 #include <common/types/heap.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
 #include <tuple>
 
 #include "ai/ai_container.h"
@@ -87,6 +92,43 @@ constexpr auto CHARACTER_SYNC_DISTANCE_SWAP_THRESHOLD = 30U;
 constexpr auto CHARACTER_SYNC_PARTY_SIGNIFICANCE      = 100000U;
 constexpr auto CHARACTER_SYNC_ALLI_SIGNIFICANCE       = 10000U;
 constexpr auto INTERMEDIATE_CONTAINER_RESERVE_SIZE    = 16U;
+
+void TracePetInsert(bool testServer, const CBaseEntity* entity, std::string_view phase)
+{
+    if (!testServer || !entity || entity->objtype != TYPE_PET)
+    {
+        return;
+    }
+
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_PET_SPAWN_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled)
+    {
+        return;
+    }
+
+    const auto* pet = dynamic_cast<const CPetEntity*>(entity);
+    if (!pet || (pet->petID() != PETID_IFRIT && pet->petID() != PETID_GARUDA))
+    {
+        return;
+    }
+
+    static std::atomic_uint32_t markerCount{ 0 };
+    if (markerCount.fetch_add(1, std::memory_order_relaxed) >= 512)
+    {
+        return;
+    }
+
+    const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    std::cout << "[XI_TEST_PET_INSERT] " << timestamp << ' ' << phase
+              << " avatar=" << (pet->petID() == PETID_IFRIT ? "IFRIT" : "GARUDA") << '\n'
+              << std::flush;
+}
 
 inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
 {
@@ -167,8 +209,11 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
     TracyZoneScoped;
 
     // File the newly-inserted entity into the event-driven grid so later proximity queries see it.
+    TracePetInsert(config_.isTestServer, PEntity, "GRID_BEGIN");
     spatialGrid_.update(PEntity);
+    TracePetInsert(config_.isTestServer, PEntity, "GRID_END");
 
+    TracePetInsert(config_.isTestServer, PEntity, "VIEWERS_BEGIN");
     FOR_EACH_PAIR_CAST_SECOND(CCharEntity*, PCurrentChar, m_charList)
     {
         const auto isInRange = isWithinDistance(PEntity->loc.p, PCurrentChar->loc.p, ENTITY_RENDER_DISTANCE);
@@ -210,8 +255,12 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
                     }
                     case TYPE_PET:
                     {
+                        TracePetInsert(config_.isTestServer, PEntity, "SPAWN_LIST_BEGIN");
                         PCurrentChar->SpawnPETList[PEntity->id] = PEntity;
+                        TracePetInsert(config_.isTestServer, PEntity, "SPAWN_LIST_END");
+                        TracePetInsert(config_.isTestServer, PEntity, "SPAWN_PACKET_BEGIN");
                         PCurrentChar->updateEntityPacket(PEntity, ENTITY_SPAWN, UPDATE_ALL_MOB);
+                        TracePetInsert(config_.isTestServer, PEntity, "SPAWN_PACKET_END");
                         break;
                     }
                     case TYPE_TRUST:
@@ -233,6 +282,7 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
             }
         }
     }
+    TracePetInsert(config_.isTestServer, PEntity, "VIEWERS_END");
 }
 
 void CZoneEntities::InsertPC(CCharEntity* PChar)
@@ -316,6 +366,7 @@ void CZoneEntities::InsertPET(CBaseEntity* PPet)
         return;
     }
 
+    TracePetInsert(config_.isTestServer, PPet, "ID_ROUTE_BEGIN");
     if (PPet->PInstance)
     {
         PPet->PInstance->AssignDynamicTargIDandLongID(PPet);
@@ -324,8 +375,11 @@ void CZoneEntities::InsertPET(CBaseEntity* PPet)
     {
         m_zone->GetZoneEntities()->AssignDynamicTargIDandLongID(PPet);
     }
+    TracePetInsert(config_.isTestServer, PPet, "ID_ROUTE_END");
 
+    TracePetInsert(config_.isTestServer, PPet, "ZONE_LIST_BEGIN");
     m_petList[PPet->targid] = PPet;
+    TracePetInsert(config_.isTestServer, PPet, "ZONE_LIST_END");
 
     TryAddToNearbySpawnLists(PPet);
 
@@ -668,6 +722,7 @@ void CZoneEntities::AssignDynamicTargIDandLongID(CBaseEntity* PEntity)
         targid = DYNAMIC_ENTITY_TARGID_RANGE_START;
     }
 
+    TracePetInsert(config_.isTestServer, PEntity, "ID_SEARCH_BEGIN");
     uint16 counter = 0;
 
     // Find next available targid, starting with the computed one above.
@@ -683,19 +738,25 @@ void CZoneEntities::AssignDynamicTargIDandLongID(CBaseEntity* PEntity)
 
         if (counter > 0x1FF)
         {
+            TracePetInsert(config_.isTestServer, PEntity, "ID_FALLBACK_LOG_BEGIN");
             ShowCriticalFmt("dynamicTargIds list full in zone {}!", m_zone->getName());
+            TracePetInsert(config_.isTestServer, PEntity, "ID_FALLBACK_LOG_END");
             targid = 0x900;
             break;
         }
         ++counter;
     }
 
+    TracePetInsert(config_.isTestServer, PEntity, "ID_SEARCH_END");
+
     // We found our targid, the next dynamic entity will want to start searching at +1 of this.
     m_nextDynamicTargID = targid + 1;
 
     auto id = 0x01000000 | (static_cast<uint32>(m_zone->GetID()) << 0x0C) | (targid + 0x0100);
 
+    TracePetInsert(config_.isTestServer, PEntity, "ID_SET_BEGIN");
     m_dynamicTargIds.insert(targid);
+    TracePetInsert(config_.isTestServer, PEntity, "ID_SET_END");
 
     PEntity->targid   = targid;
     PEntity->id       = id;
@@ -704,7 +765,9 @@ void CZoneEntities::AssignDynamicTargIDandLongID(CBaseEntity* PEntity)
     // NOTE: If the targid is too high, things start to break
     if (targid >= 0x900)
     {
+        TracePetInsert(config_.isTestServer, PEntity, "ID_BAD_INDEX_LOG_BEGIN");
         ShowError("targid is high (03hX), update packets will be ignored!", targid);
+        TracePetInsert(config_.isTestServer, PEntity, "ID_BAD_INDEX_LOG_END");
     }
 }
 

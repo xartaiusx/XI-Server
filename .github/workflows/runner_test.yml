@@ -230,7 +230,8 @@ jobs:
           executable = Path('xi_test.exe').resolve(strict=True)
           image = executable.read_bytes()
           if (checkout != sha or sha.encode() not in image
-                  or b'[XI_TEST_PROGRESS]' not in image or b'[XI_TEST_PET_SPAWN]' not in image):
+                  or b'[XI_TEST_PROGRESS]' not in image or b'[XI_TEST_PET_SPAWN]' not in image
+                  or b'[XI_TEST_PET_INSERT]' not in image):
               raise SystemExit('The test checkout or binary does not match the diagnostic commit.')
           report = Path('tests.ctrf.json')
           expected = int(os.environ['XI_TEST_EXPECTED_LUA_CASES'])
@@ -314,6 +315,12 @@ jobs:
               r'ENTITY_SPAWN|SETUP|SETUP_ABILITIES|SETUP_LATENTS)_(?:BEGIN|END) '
               r'avatar=(?:IFRIT|GARUDA)$'
           )
+          pet_insert = re.compile(
+              r'^\[XI_TEST_PET_INSERT\] [0-9]{13} '
+              r'(?:ID_ROUTE|ID_SEARCH|ID_SET|ID_FALLBACK_LOG|ID_BAD_INDEX_LOG|'
+              r'ZONE_LIST|GRID|VIEWERS|SPAWN_LIST|SPAWN_PACKET)_(?:BEGIN|END) '
+              r'avatar=(?:IFRIT|GARUDA)$'
+          )
           cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
           fixed = {
               '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
@@ -321,6 +328,7 @@ jobs:
               '[XI_TEST_REPORT] Complete Lua report validated.',
           }
           pet_spawn_count = 0
+          pet_insert_count = 0
           with trace.open('w', encoding='utf-8') as evidence:
               print('ref={} sha={} attempt={}'.format(
                   os.environ['GITHUB_REF'], os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ATTEMPT']), file=evidence)
@@ -337,6 +345,9 @@ jobs:
                           elif pet_spawn_count < 512 and pet_spawn.fullmatch(message):
                               print(message, file=evidence)
                               pet_spawn_count += 1
+                          elif pet_insert_count < 512 and pet_insert.fullmatch(message):
+                              print(message, file=evidence)
+                              pet_insert_count += 1
                           elif summary := cpp.search(message):
                               print(summary.group(), file=evidence)
                           elif message in fixed:
