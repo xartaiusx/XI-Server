@@ -10,6 +10,10 @@ on:
         description: 'Run one Windows Release build and instrumented test on this ref.'
         type: boolean
         default: false
+      windows_release_pet_map_replay:
+        description: 'Compare the pinned pet-map operation stream using the exact hosted MSVC version.'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   Clang_Tidy:
-    if: ${{ !inputs.windows_release_diagnostic }}
+    if: ${{ !inputs.windows_release_diagnostic && !inputs.windows_release_pet_map_replay }}
     name: Clang Tidy
     uses: ./.github/workflows/runner_build.yml
     with:
@@ -32,7 +36,7 @@ jobs:
       clang_tidy: true
 
   Runner_Build:
-    if: ${{ !inputs.windows_release_diagnostic }}
+    if: ${{ !inputs.windows_release_diagnostic && !inputs.windows_release_pet_map_replay }}
     name: ${{ matrix.build_modules && 'Modules Build' || (matrix.save_cache && 'Cache Build' || 'Build') }}
     strategy:
       fail-fast: false
@@ -103,7 +107,7 @@ jobs:
       clang_tidy: ${{ matrix.clang_tidy }}
 
   Docker_Build:
-    if: ${{ !inputs.windows_release_diagnostic }}
+    if: ${{ !inputs.windows_release_diagnostic && !inputs.windows_release_pet_map_replay }}
     name: ${{ matrix.save_cache && 'Cache Build' || 'Build' }}
     strategy:
       fail-fast: false
@@ -150,7 +154,7 @@ jobs:
 
   Windows_Release_Diagnostic_Build:
     name: Build Windows Release diagnostic
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_release_diagnostic }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_release_diagnostic && !inputs.windows_release_pet_map_replay }}
     permissions:
       contents: read
     uses: ./.github/workflows/runner_build.yml
@@ -177,3 +181,41 @@ jobs:
       multi_process: true
       windows_release_diagnostic: true
       windows_release_expected_lua_cases: 3
+
+
+  Windows_Pet_Map_Replay:
+    name: Standalone Windows Release pet-map replay
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_release_pet_map_replay && github.ref == 'refs/heads/mochi/windows-release-pet-map-replay-4a67e7a8' && github.repository == 'xartaiusx/XI-Server' }}
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact diagnostic ref
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up x64 MSVC
+        uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4
+        with:
+          arch: x64
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+
+      - name: Compare optimized and unoptimized map operations
+        timeout-minutes: 5
+        run: python .github/diagnostics/run-pet-map-replay.py
+
+      - name: Publish bounded replay evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pet-map-replay-${{ github.sha }}
+          path: pet-map-replay-result.json
+          if-no-files-found: error
+          retention-days: 7
