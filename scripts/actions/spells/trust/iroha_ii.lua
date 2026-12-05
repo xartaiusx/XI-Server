@@ -22,6 +22,7 @@ local cleanses =
     { xi.effect.PARALYSIS,   xi.magic.spell.PARALYNA },
     { xi.effect.CURSE_I,     xi.magic.spell.CURSNA   },
     { xi.effect.CURSE_II,    xi.magic.spell.CURSNA   },
+    { xi.effect.BANE,        xi.magic.spell.CURSNA   },
     { xi.effect.PLAGUE,      xi.magic.spell.VIRUNA   },
     { xi.effect.DISEASE,     xi.magic.spell.VIRUNA   },
     { xi.effect.BLINDNESS,   xi.magic.spell.BLINDNA  },
@@ -72,10 +73,27 @@ local function addGambits(mob)
     mob:addGambit(ai.t.SELF, { { ai.c.TP_LT, 1500 }, { ai.c.HPP_GTE, 50 } }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.MEDITATE })
     mob:addGambit(ai.t.TARGET, { { ai.c.MB_ELEMENT_AVAILABLE, xi.element.FIRE }, { ai.c.CASTER_MPP_GTE, 65 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.FLARE_II })
 
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.IS_ECOSYSTEM, xi.ecosystem.DEMON },
+        { ai.c.CASTER_STATUS_MISSING_OR_EXPIRING, xi.effect.WARDING_CIRCLE },
+    }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.WARDING_CIRCLE })
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.IS_ECOSYSTEM, xi.ecosystem.DEMON },
+        { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.HAMANOHA },
+    }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.HAMANOHA })
+
     mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 40 }, { ai.c.NOT_STATUS, xi.effect.AFFLATUS_SOLACE }, { ai.c.NOT_STATUS, xi.effect.AFFLATUS_MISERY } }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.AFFLATUS_SOLACE })
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.PROTECT }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.PROTECTRA_V }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.SHELL }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.SHELLRA_V }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 85 }, { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.RERAISE } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.RERAISE_IV })
+    -- Treat a stable party member's sustained damage without spending the emergency MP reserve.
+    mob:addGambit(ai.t.PARTY, {
+        { ai.c.HPP_GTE, 65 },
+        { ai.c.HPP_LT, 85 },
+        { ai.c.HP_MISSING, 120 },
+        { ai.c.CASTER_MPP_GTE, 55 },
+        { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.REGEN },
+    }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.REGEN })
     -- Maintain melee support after higher-priority combat and recovery actions.
     mob:addGambit(ai.t.SELF, {
         { ai.c.MPP_GTE, 55 },

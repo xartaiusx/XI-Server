@@ -9,6 +9,10 @@
 local abilityObject = {}
 
 abilityObject.onAbilityCheck = function(player, target, ability)
+    if target:getEcosystem() ~= xi.ecosystem.DEMON then
+        return xi.msg.basic.CANNOT_ON_THAT_TARG, 0
+    end
+
     return 0, 0
 end
 

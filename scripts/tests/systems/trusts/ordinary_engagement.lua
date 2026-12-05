@@ -7,12 +7,12 @@ describe('Ordinary Trust engagement', function()
     local iroha
     local targets
 
-    local function fixtureMob(name, dx)
+    local function fixtureMob(name, dx, groupId, groupZoneId)
         local mob = owner:getZone():insertDynamicEntity({
             objtype              = xi.objType.MOB,
             name                 = name,
-            groupId              = 5,
-            groupZoneId          = 154,
+            groupId              = groupId or 5,
+            groupZoneId          = groupZoneId or 154,
             minLevel             = 99,
             maxLevel             = 99,
             respawn              = 0,
@@ -862,6 +862,298 @@ describe('Ordinary Trust engagement', function()
         })
     end)
 
+    local function assertIrohaOrdinaryStatusSpell(ailment, expectedSpell)
+        local mob = fixtureMob('Ordinary_Iroha_Status_Spell', 0)
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob) and not owner:isEngaged())
+
+        for _, member in ipairs({ owner, val, iroha }) do
+            assert(member:getHPP() == 100 and not member:hasStatusEffect(ailment))
+        end
+
+        assert(owner:addStatusEffect(ailment, { power = 1, duration = 60, origin = mob }))
+        assert(owner:hasStatusEffect(ailment) and owner:getHPP() >= 90)
+        if ailment == xi.effect.DOOM then
+            -- Make the native Doom-removal roll deterministic. Selection still uses the ordinary gambits.
+            iroha:setMod(xi.mod.ENHANCES_CURSNA, 1000)
+        end
+
+        local cost = GetSpell(expectedSpell):getMPCost()
+        assert(owner.actions:hasTrustSpell(iroha, expectedSpell))
+        assert(iroha:getMP() >= cost and not iroha:hasRecast(xi.recast.MAGIC, expectedSpell))
+
+        local ownerId = owner:getID()
+        local irohaId = iroha:getID()
+        local start
+        local finish
+        local castTick = 0
+        iroha:addListener('MAGIC_START', 'IROHA_STATUS_SPELL_START', function(caster, recipient, spell)
+            if
+                not start and
+                (recipient:getID() == ownerId or spell:getID() == expectedSpell)
+            then
+                start =
+                {
+                    actor     = caster:getID(),
+                    target    = recipient:getID(),
+                    spell     = spell:getID(),
+                    mp        = caster:getMP(),
+                    engaged   = onTarget(caster, mob),
+                    afflicted = recipient:hasStatusEffect(ailment),
+                    caress    = caster:hasStatusEffect(xi.effect.DIVINE_CARESS_I),
+                    tick      = castTick,
+                }
+            end
+        end)
+
+        iroha:addListener('MAGIC_USE', 'IROHA_STATUS_SPELL_USE', function(caster, recipient, spell)
+            if
+                not finish and
+                (recipient:getID() == ownerId or spell:getID() == expectedSpell)
+            then
+                finish =
+                {
+                    actor     = caster:getID(),
+                    target    = recipient:getID(),
+                    spell     = spell:getID(),
+                    mp        = caster:getMP(),
+                    engaged   = onTarget(caster, mob),
+                    afflicted = recipient:hasStatusEffect(ailment),
+                    tick      = castTick,
+                }
+            end
+        end)
+
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        for timer = 1, 24 do
+            castTick = timer
+            xi.test.world:skipTime(1)
+            if finish then
+                break
+            end
+        end
+
+        iroha:removeListener('IROHA_STATUS_SPELL_START')
+        iroha:removeListener('IROHA_STATUS_SPELL_USE')
+        if not start then
+            print(string.format('Iroha status spell absent: status=%d expected=%d active=%s focused=%s mp=%d',
+                ailment, expectedSpell, tostring(owner:hasStatusEffect(ailment)), tostring(onTarget(iroha, mob)), iroha:getMP()))
+        end
+
+        assert(start and start.actor == irohaId and start.target == ownerId and start.spell == expectedSpell,
+            'ordinary Iroha must start the exact removal spell on the afflicted owner')
+        assert(finish and finish.actor == irohaId and finish.target == ownerId and finish.spell == expectedSpell,
+            'ordinary Iroha must finish the exact removal spell on the same owner')
+        assert(start.engaged and finish.engaged and not owner:isEngaged())
+        assert(start.afflicted and not finish.afflicted and not owner:hasStatusEffect(ailment))
+        assert(start.mp - finish.mp == cost and iroha:hasRecast(xi.recast.MAGIC, expectedSpell))
+
+        if ailment == xi.effect.BLINDNESS then
+            local protection = assert(owner:getStatusEffect(xi.effect.DIVINE_CARESS_II))
+            assert(start.caress and protection:getSubPower() == ailment and protection:getOriginID() == irohaId)
+        end
+
+        print(string.format('Iroha status spell passed: status=%d spell=%d actor=%d target=%d start=%d finish=%d cost=%d recast=true',
+            ailment, expectedSpell, start.actor, start.target, start.tick, finish.tick, cost))
+    end
+
+    it('selects ordinary Iroha Stona for Petrification', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.PETRIFICATION, xi.magic.spell.STONA)
+    end)
+
+    it('selects ordinary Iroha Silena for Silence', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.SILENCE, xi.magic.spell.SILENA)
+    end)
+
+    it('selects ordinary Iroha Viruna for Disease', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.DISEASE, xi.magic.spell.VIRUNA)
+    end)
+
+    it('selects ordinary Iroha Viruna for Plague', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.PLAGUE, xi.magic.spell.VIRUNA)
+    end)
+
+    it('selects ordinary Iroha Divine Caress then Blindna for Blindness', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.BLINDNESS, xi.magic.spell.BLINDNA)
+    end)
+
+    it('selects ordinary Iroha Erase for Strength Down', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.STR_DOWN, xi.magic.spell.ERASE)
+    end)
+
+    it('selects ordinary Iroha Cursna for Curse II', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.CURSE_II, xi.magic.spell.CURSNA)
+    end)
+
+    it('selects ordinary Iroha Cursna for Doom', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.DOOM, xi.magic.spell.CURSNA)
+    end)
+
+    it('selects ordinary Iroha Cursna for Bane', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.BANE, xi.magic.spell.CURSNA)
+    end)
+
+    it('selects ordinary Iroha Paralyna for Paralysis', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.PARALYSIS, xi.magic.spell.PARALYNA)
+    end)
+
+    it('selects ordinary Iroha Poisona for Poison', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.POISON, xi.magic.spell.POISONA)
+    end)
+
+    it('selects ordinary Iroha Cursna for Curse I', function()
+        assertIrohaOrdinaryStatusSpell(xi.effect.CURSE_I, xi.magic.spell.CURSNA)
+    end)
+
+    local function ordinaryIrohaRegenSetup(percentHP, percentMP)
+        local mob = fixtureMob('Ordinary_Iroha_Regen', 0)
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob) and onTarget(val, mob) and not owner:isEngaged())
+
+        -- Represent ordinary active defenses and self-maintenance so only the intended gap competes.
+        for _, member in ipairs({ owner, val, iroha }) do
+            assert(member:getHPP() == 100 and not member:hasStatusEffect(xi.effect.REGEN))
+            assert(member:addStatusEffect(xi.effect.PROTECT, { power = 175, duration = 240, origin = member }))
+            assert(member:addStatusEffect(xi.effect.SHELL, { power = 125, duration = 240, origin = member }))
+        end
+
+        for _, effect in ipairs({ xi.effect.AFFLATUS_SOLACE, xi.effect.RERAISE, xi.effect.AUSPICE }) do
+            assert(iroha:addStatusEffect(effect, { power = 1, duration = 240, origin = iroha }))
+        end
+
+        val:setMod(xi.mod.REGEN, 0)
+        iroha:setMod(xi.mod.REFRESH, 0)
+        val:setHP(math.ceil(val:getMaxHP() * percentHP / 100))
+        if val:getHPP() < percentHP then
+            val:setHP(val:getHP() + 1)
+        end
+
+        iroha:setMP(math.ceil(iroha:getMaxMP() * percentMP / 100))
+        assert(val:getHPP() == percentHP and iroha:getMPP() == percentMP)
+        assert(val:getMaxHP() - val:getHP() >= 120)
+        return mob
+    end
+
+    local function expectOrdinaryIrohaRegen(mob, expected, basePower, baseDuration)
+        local start
+        local finish
+        local irohaId = iroha:getID()
+        local valId = val:getID()
+        local cost = GetSpell(expected):getMPCost()
+        assert(owner.actions:hasTrustSpell(iroha, expected))
+        assert(iroha:getMP() >= cost and not iroha:hasRecast(xi.recast.MAGIC, expected))
+
+        iroha:addListener('MAGIC_START', 'IROHA_REGEN_START', function(caster, recipient, spell)
+            if not start and (recipient:getID() == valId or spell:getID() == expected) then
+                start =
+                {
+                    actor = caster:getID(),
+                    target = recipient:getID(),
+                    spell = spell:getID(),
+                    mp = caster:getMP(),
+                    mpp = caster:getMPP(),
+                    engaged = onTarget(caster, mob),
+                }
+            end
+        end)
+
+        iroha:addListener('MAGIC_USE', 'IROHA_REGEN_USE', function(caster, recipient, spell)
+            if not finish and (recipient:getID() == valId or spell:getID() == expected) then
+                finish =
+                {
+                    actor = caster:getID(),
+                    target = recipient:getID(),
+                    spell = spell:getID(),
+                    mp = caster:getMP(),
+                    engaged = onTarget(caster, mob),
+                }
+            end
+        end)
+
+        for _ = 1, 18 do
+            xi.test.world:skipTime(1)
+            if finish then
+                break
+            end
+        end
+
+        iroha:removeListener('IROHA_REGEN_START')
+        iroha:removeListener('IROHA_REGEN_USE')
+        assert(start and start.actor == irohaId and start.target == valId and start.spell == expected,
+            'ordinary Iroha must select the strongest available Regen for the wounded tank')
+        assert(finish and finish.actor == irohaId and finish.target == valId and finish.spell == expected)
+        assert(start.engaged and finish.engaged and not owner:isEngaged())
+        assert(start.mpp >= 55 and start.mp - finish.mp == cost and iroha:hasRecast(xi.recast.MAGIC, expected))
+
+        local effect = assert(val:getStatusEffect(xi.effect.REGEN))
+        local merit = iroha:getMerit(xi.merit.REGEN_EFFECT)
+        local jobPoints = iroha:getJobPointLevel(xi.jp.REGEN_DURATION)
+        assert(merit == 5 and jobPoints == 20)
+        assert(effect:getOriginID() == irohaId and effect:getPower() == basePower + merit)
+        assert(effect:getDuration() == (baseDuration + jobPoints * 3) * 1000)
+        assert(not owner:hasStatusEffect(xi.effect.REGEN) and not iroha:hasStatusEffect(xi.effect.REGEN))
+    end
+
+    it('tests ordinary Iroha Regen at the legal reserve boundary', function()
+        local mob = ordinaryIrohaRegenSetup(75, 55)
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        expectOrdinaryIrohaRegen(mob, xi.magic.spell.REGEN_IV, 30, 60)
+
+        local hp = val:getHP()
+        xi.test.world:skipTime(4)
+        assert(val:getHP() > hp and onTarget(iroha, mob))
+    end)
+
+    it('tests ordinary Iroha Regen fallback through genuine native recasts', function()
+        local mob = ordinaryIrohaRegenSetup(75, 100)
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        local ranks =
+        {
+            { xi.magic.spell.REGEN_IV,  30, 60 },
+            { xi.magic.spell.REGEN_III, 20, 60 },
+            { xi.magic.spell.REGEN_II,  12, 60 },
+            { xi.magic.spell.REGEN,      5, 75 },
+        }
+
+        for index, rank in ipairs(ranks) do
+            for higher = 1, index - 1 do
+                assert(iroha:hasRecast(xi.recast.MAGIC, ranks[higher][1]))
+            end
+
+            expectOrdinaryIrohaRegen(mob, rank[1], rank[2], rank[3])
+            if index < #ranks then
+                -- Model a dispel while retaining every genuine spell recast.
+                assert(val:delStatusEffect(xi.effect.REGEN))
+                val:setHP(math.ceil(val:getMaxHP() * 0.75))
+            end
+        end
+    end)
+
+    it('tests ordinary Iroha Regen reserve suppression at 54 percent', function()
+        local mob = ordinaryIrohaRegenSetup(75, 54)
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        for _ = 1, 22 do
+            xi.test.world:skipTime(1)
+            assert(not val:hasStatusEffect(xi.effect.REGEN))
+            assert(iroha:getMPP() < 55 and onTarget(iroha, mob))
+        end
+
+        assert(not iroha:hasRecast(xi.recast.MAGIC, xi.magic.spell.REGEN_IV))
+    end)
+
+    it('tests ordinary Iroha Regen without overwriting a fresh allied Regen', function()
+        local mob = ordinaryIrohaRegenSetup(65, 55)
+        assert(val:addStatusEffect(xi.effect.REGEN, { power = 5, duration = 180, origin = owner }))
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        for _ = 1, 22 do
+            xi.test.world:skipTime(1)
+            local effect = assert(val:getStatusEffect(xi.effect.REGEN))
+            assert(effect:getOriginID() == owner:getID() and onTarget(iroha, mob))
+        end
+
+        assert(not iroha:hasRecast(xi.recast.MAGIC, xi.magic.spell.REGEN_IV))
+    end)
+
     local function checkIrohaAuspice(mp, alreadyActive)
         local mob = fixtureMob('Ordinary_Iroha_Auspice', 0)
         playerSpell(mob, xi.magic.spell.PARALYZE)
@@ -1062,5 +1354,302 @@ describe('Ordinary Trust engagement', function()
         assert(owner:isDead())
         assert(owner.actions:useTrustSpell(val, owner, xi.magic.spell.RAISE))
         assert(not owner.actions:useTrustSpell(iroha, owner, xi.magic.spell.ARISE))
+    end)
+
+    local hamanohaModifiers = { xi.mod.ACC, xi.mod.EVA, xi.mod.MACC, xi.mod.MEVA, xi.mod.STORETP }
+
+    local function hamanohaTarget(demon)
+        local mob
+        if demon then
+            mob = fixtureMob('Ordinary_Hamanoha_Demon', 0, 6870, 129)
+            assert(mob:getEcosystem() == xi.ecosystem.DEMON, 'target fixture must be a native demon')
+        else
+            mob = fixtureMob('Ordinary_Hamanoha_Non_Demon', 0)
+            assert(mob:getEcosystem() ~= xi.ecosystem.DEMON, 'target control must not be a demon')
+        end
+
+        mob:setAggressive(false)
+        mob:setMobMod(xi.mobMod.NO_DESPAWN, 1)
+        mob:setMobMod(xi.mobMod.NO_REST, 1)
+        return mob
+    end
+
+    local function readHamanohaModifiers(mob)
+        local values = {}
+        for index, mod in ipairs(hamanohaModifiers) do
+            values[index] = mob:getMod(mod)
+        end
+
+        return values
+    end
+
+    it('Hamanoha debuffs a demon with the caster job-point duration and expires cleanly', function()
+        local mob = hamanohaTarget(true)
+        local spellRank = iroha:getJobPointLevel(xi.jp.HAMANOHA_DURATION)
+        assert(spellRank == 20 and mob:getJobPointLevel(xi.jp.HAMANOHA_DURATION) == 0)
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob))
+        local before = readHamanohaModifiers(mob)
+        local abilityId = xi.jobAbility.HAMANOHA
+        local recast = GetAbility(abilityId):getRecastID()
+        assert(not iroha:hasRecast(xi.recast.ABILITY, recast))
+        assert(owner.actions:useTrustAbility(iroha, mob, abilityId), 'native targeted ability did not start')
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(3)
+        local state = assert(mob:getStatusEffect(xi.effect.HAMANOHA), 'native ability must apply its status')
+        assert(state:getOriginID() == iroha:getID() and iroha:hasRecast(xi.recast.ABILITY, recast))
+        local during = readHamanohaModifiers(mob)
+        local duration = state:getDuration()
+        print(string.format('HAMANOHA_NATIVE|duration=%d|mods=%d,%d,%d,%d,%d|rank=%d',
+            duration, during[1] - before[1], during[2] - before[2], during[3] - before[3],
+            during[4] - before[4], during[5] - before[5], spellRank))
+        for index, delta in ipairs({ -20, -20, -20, -20, -20 }) do
+            assert(during[index] == before[index] + delta, 'wrong native Hamanoha modifier delta')
+        end
+
+        assert(duration == 200000, 'native duration must use the SAM source')
+        xi.test.world:skipTime(201)
+        assert(not mob:hasStatusEffect(xi.effect.HAMANOHA))
+        for index, mod in ipairs(hamanohaModifiers) do
+            assert(mob:getMod(mod) == before[index], 'native expiration must restore each modifier')
+        end
+    end)
+
+    it('Hamanoha rejects a native non-demon target without recast', function()
+        local mob = hamanohaTarget(false)
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob))
+        local recast = GetAbility(xi.jobAbility.HAMANOHA):getRecastID()
+        assert(not iroha:hasRecast(xi.recast.ABILITY, recast))
+        assert(not owner.actions:useTrustAbility(iroha, mob, xi.jobAbility.HAMANOHA), 'non-demon passed native admission')
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(3)
+        assert(not mob:hasStatusEffect(xi.effect.HAMANOHA) and not iroha:hasRecast(xi.recast.ABILITY, recast))
+    end)
+
+    local function expectDemonAbilitySelection(demon)
+        owner:clearTrusts()
+        iroha = assert(owner:spawnTrust(xi.magic.spell.IROHA_II))
+        assert(iroha:isDevelopedTrust() and #owner:getPartyWithTrusts() == 2)
+        iroha:setAutoAttackEnabled(false)
+        iroha:setMobAbilityEnabled(false)
+        local x, y, z = owner:getXPos(), owner:getYPos(), owner:getZPos()
+        iroha:setPos(x + 0.5, y, z)
+        iroha:setMP(0)
+
+        local mob = hamanohaTarget(demon)
+        local events = {}
+        local mobId, irohaId = mob:getID(), iroha:getID()
+        iroha:addListener('ABILITY_USE', 'IROHA_DEMON_ROLE_PROOF', function(actor, target, ability)
+            local abilityId = ability:getID()
+            if
+                abilityId == xi.jobAbility.WARDING_CIRCLE or
+                abilityId == xi.jobAbility.HAMANOHA
+            then
+                assert(actor:getID() == irohaId and onTarget(actor, mob))
+                events[#events + 1] = { id = abilityId, target = target:getID() }
+            end
+        end)
+
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(iroha, mob) and not owner:isEngaged())
+        for _ = 1, 75 do
+            xi.test.world:skipTime(1)
+            assert(onTarget(iroha, mob) and not owner:isEngaged(), 'retain the exact native target')
+            if #events >= 2 then
+                break
+            end
+        end
+
+        if demon then
+            assert(#events == 2, 'ordinary Iroha must choose both demon abilities')
+            assert(events[1].id == xi.jobAbility.WARDING_CIRCLE and events[1].target == irohaId)
+            assert(events[2].id == xi.jobAbility.HAMANOHA and events[2].target == mobId)
+            for _, member in ipairs({ iroha, owner }) do
+                local state = assert(member:getStatusEffect(xi.effect.WARDING_CIRCLE))
+                assert(state:getOriginID() == irohaId and state:getDuration() == 180000)
+            end
+
+            local hindered = assert(mob:getStatusEffect(xi.effect.HAMANOHA))
+            assert(hindered:getOriginID() == irohaId and hindered:getDuration() == 200000)
+            for _, ability in ipairs({ xi.jobAbility.WARDING_CIRCLE, xi.jobAbility.HAMANOHA }) do
+                assert(iroha:hasRecast(xi.recast.ABILITY, GetAbility(ability):getRecastID()))
+            end
+        else
+            assert(#events == 0, 'ordinary Iroha must skip demon abilities on another ecosystem')
+            assert(not iroha:hasStatusEffect(xi.effect.WARDING_CIRCLE) and not mob:hasStatusEffect(xi.effect.HAMANOHA))
+        end
+    end
+
+    it('Hamanoha and Warding Circle are chosen by ordinary Iroha on demons', function()
+        expectDemonAbilitySelection(true)
+    end)
+
+    it('Hamanoha and Warding Circle are skipped by ordinary Iroha on non-demons', function()
+        expectDemonAbilitySelection(false)
+    end)
+
+    it('Hamanoha lowers native demon damage TP gain without passive drain', function()
+        xi.test.world:setSetting('map.MOB_TP_MULTIPLIER', 1)
+        local mob = hamanohaTarget(true)
+        for _, mod in ipairs({
+            xi.mod.REGAIN, xi.mod.REGAIN_DOWN, xi.mod.STORETP, xi.mod.INHIBIT_TP,
+            xi.mod.UDMGMAGIC, xi.mod.DMGMAGIC, xi.mod.DMGMAGIC_II, xi.mod.DMG, xi.mod.PHALANX,
+        }) do
+            mob:setMod(mod, 0)
+        end
+
+        local function stoneTP()
+            local hp = mob:getHP()
+            local tp = mob:getTP()
+            playerSpell(mob, xi.magic.spell.STONE)
+            assert(mob:getHP() < hp, 'the native magic hit must deal damage')
+            return mob:getTP() - tp
+        end
+
+        local before = stoneTP()
+        assert(before > 0 and onTarget(iroha, mob))
+        assert(owner.actions:useTrustAbility(iroha, mob, xi.jobAbility.HAMANOHA))
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(3)
+        assert(mob:hasStatusEffect(xi.effect.HAMANOHA))
+
+        mob:setTP(1000)
+        xi.test.world:skipTime(12)
+        local idleTP = mob:getTP()
+        local during = stoneTP()
+        assert(mob:hasStatusEffect(xi.effect.HAMANOHA))
+        print(string.format('HAMANOHA_TP|before=%d|idle=%d|during=%d|store=%d|regain_down=%d',
+            before, idleTP, during, mob:getMod(xi.mod.STORETP), mob:getMod(xi.mod.REGAIN_DOWN)))
+        assert(idleTP == 1000, 'Hamanoha must not remove TP during idle ticks')
+        assert(during > 0 and during < before, 'Hamanoha must reduce actual native damage TP gain')
+        assert(mob:getMod(xi.mod.REGAIN_DOWN) == 0 and mob:getMod(xi.mod.INHIBIT_TP) == 0)
+        assert(mob:getMod(xi.mod.STORETP) == -20)
+    end)
+
+    it('Hamanoha remains usable by a normal Samurai player on demons', function()
+        local mob = hamanohaTarget(true)
+        local sam = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, job = xi.job.SAM, level = 99 })
+        assert(sam:getMainJob() == xi.job.SAM and sam:getJobPointLevel(xi.jp.HAMANOHA_DURATION) == 0)
+        assert(sam.entities:moveTo(mob))
+        local recast = GetAbility(xi.jobAbility.HAMANOHA):getRecastID()
+        local storeTP = mob:getMod(xi.mod.STORETP)
+        sam.actions:useAbility(mob, xi.jobAbility.HAMANOHA)
+        xi.test.world:tickEntity(sam)
+        xi.test.world:skipTime(3)
+
+        local state = assert(mob:getStatusEffect(xi.effect.HAMANOHA), 'native SAM entry must apply Hamanoha')
+        assert(state:getDuration() == 180000 and state:getOriginID() == sam:getID())
+        assert(sam:hasRecast(xi.recast.ABILITY, recast) and mob:getMod(xi.mod.STORETP) == storeTP - 20)
+    end)
+
+    local function checkValaineralLowTierMagic(expectedSpell, mp, undead, enlight)
+        owner:clearTrusts()
+        assert(#owner:getPartyWithTrusts() == 1)
+        val = owner:spawnTrust(xi.magic.spell.VALAINERAL)
+        assert(val and val:isDevelopedTrust() and #owner:getPartyWithTrusts() == 2)
+        val:setAutoAttackEnabled(false)
+        val:setMobAbilityEnabled(false)
+        val:setMod(xi.mod.REFRESH, 0)
+        val:setPos(owner:getXPos() + 0.5, owner:getYPos(), owner:getZPos())
+        val:setMP(0)
+
+        local mob = fixtureMob('Ordinary_Valaineral_Spell_Tiers', 0, undead and 26 or nil, undead and 55 or nil)
+        assert(mob:isUndead() == undead)
+        mob:setAggressive(false)
+        mob:setMobMod(xi.mobMod.NO_REST, 1)
+        for _, mod in ipairs({ xi.mod.UDMGMAGIC, xi.mod.DMGMAGIC, xi.mod.DMGMAGIC_II, xi.mod.DMG, xi.mod.PHALANX }) do
+            mob:setMod(mod, 0)
+        end
+
+        local maintainedEffects = { xi.effect.PROTECT, xi.effect.SHELL, xi.effect.REPRISAL, xi.effect.PHALANX, xi.effect.ENMITY_BOOST }
+        if not enlight then
+            maintainedEffects[#maintainedEffects + 1] = xi.effect.ENLIGHT
+        end
+
+        for _, effect in ipairs(maintainedEffects) do
+            assert(val:addStatusEffect(effect, { power = 1, duration = 180, origin = val }))
+        end
+
+        assert(mob:addStatusEffect(xi.effect.FLASH, { power = 1, duration = 180, origin = val }))
+        assert(owner.actions:hasTrustSpell(val, xi.magic.spell.BANISH))
+        assert(owner.actions:hasTrustSpell(val, xi.magic.spell.BANISH_II))
+        assert(owner.actions:hasTrustSpell(val, xi.magic.spell.BANISHGA))
+        assert(not owner.actions:hasTrustSpell(val, xi.magic.spell.BANISH_III))
+
+        local casterId = val:getID()
+        local target = enlight and val or mob
+        local starts = {}
+        local hpAtCastStart
+        local completion
+        val:addListener('MAGIC_START', 'VALAINERAL_ORDINARY_LOW_TIER_START', function(actor, recipient, spell)
+            assert(actor:getID() == casterId)
+            starts[#starts + 1] = spell:getID()
+            if spell:getID() == expectedSpell then
+                assert(onTarget(actor, mob) and not owner:isEngaged())
+                assert(recipient:getID() == target:getID() and actor:getMP() == mp)
+                hpAtCastStart = recipient:getHP()
+            end
+        end)
+
+        val:addListener('MAGIC_USE', 'VALAINERAL_ORDINARY_LOW_TIER_USE', function(actor, recipient, spell, action)
+            if spell:getID() == expectedSpell then
+                assert(actor:getID() == casterId and recipient:getID() == target:getID())
+                completion = { mp = actor:getMP(), hp = recipient:getHP(), packet = action:getParam(target:getID()) }
+            end
+        end)
+
+        playerSpell(mob, xi.magic.spell.PARALYZE)
+        assert(onTarget(val, mob))
+        val:setMP(mp)
+        assert(val:getMP() == mp)
+        for _ = 1, 65 do
+            assert(onTarget(val, mob))
+            if completion then
+                break
+            end
+
+            xi.test.world:skipTime(1)
+        end
+
+        assert(not owner:isEngaged())
+        if not expectedSpell then
+            for _, spell in ipairs(starts) do
+                assert(spell ~= xi.magic.spell.BANISH and spell ~= xi.magic.spell.BANISH_II and spell ~= xi.magic.spell.BANISHGA)
+            end
+
+            return
+        end
+
+        assert(completion, 'expected spell never completed through the ordinary gambit')
+        assert(#starts == 1 and starts[1] == expectedSpell)
+        assert(mp - completion.mp == GetSpell(expectedSpell):getMPCost())
+        assert(val:hasRecast(xi.recast.MAGIC, expectedSpell))
+        if enlight then
+            local effect = val:getStatusEffect(xi.effect.ENLIGHT)
+            assert(effect and effect:getPower() > 0)
+        else
+            assert(completion.packet > 0 and hpAtCastStart - completion.hp == completion.packet)
+        end
+    end
+
+    it('chooses Banish II with ordinary Valaineral', function()
+        checkValaineralLowTierMagic(xi.magic.spell.BANISH_II, 57, true, false)
+    end)
+
+    it('chooses Banish I with ordinary Valaineral', function()
+        checkValaineralLowTierMagic(xi.magic.spell.BANISH, 15, true, false)
+    end)
+
+    it('chooses Enlight II with ordinary Valaineral', function()
+        checkValaineralLowTierMagic(xi.magic.spell.ENLIGHT_II, 36, false, true)
+    end)
+
+    it('chooses Enlight I with ordinary Valaineral', function()
+        checkValaineralLowTierMagic(xi.magic.spell.ENLIGHT, 24, false, true)
+    end)
+
+    it('keeps ordinary Valaineral Banish off non-undead', function()
+        checkValaineralLowTierMagic(nil, 57, false, false)
     end)
 end)

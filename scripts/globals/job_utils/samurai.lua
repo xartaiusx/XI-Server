@@ -288,7 +288,7 @@ xi.job_utils.samurai.useSengikori = function(player, target, ability)
 end
 
 xi.job_utils.samurai.useHamanoha = function(player, target, ability)
-    local jpValue = target:getJobPointLevel(xi.jp.HAMANOHA_DURATION)
+    local jpValue = player:getJobPointLevel(xi.jp.HAMANOHA_DURATION)
 
     target:addStatusEffect(xi.effect.HAMANOHA, { power = 12, duration = 180 + jpValue, origin = player })
 
