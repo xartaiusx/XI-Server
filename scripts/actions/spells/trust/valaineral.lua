@@ -130,7 +130,8 @@ spellObject.onMobSpawn = function(mob)
     mob:addGambit(ai.t.SELF,   { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.REPRISAL }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.REPRISAL     })
     mob:addGambit(ai.t.PARTY,  { ai.c.HPP_LT,     50                 }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.CURE    })
     mob:addGambit(ai.t.SELF,   { ai.c.HPP_LT,     70                 }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.CURE    })
-    mob:addGambit(ai.t.SELF,   { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.ENLIGHT  }, { ai.r.MA, ai.s.SPECIFIC, developed and xi.magic.spell.ENLIGHT_II or xi.magic.spell.ENLIGHT })
+    local enlight = developed and { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.ENLIGHT } or { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.ENLIGHT }
+    mob:addGambit(ai.t.SELF,   { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.ENLIGHT  }, enlight)
     mob:addGambit(ai.t.SELF,   { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.PHALANX  }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.PHALANX      })
     if developed then
         mob:addGambit(ai.t.PARTY, { ai.l.OR(
@@ -142,7 +143,8 @@ spellObject.onMobSpawn = function(mob)
     end
 
     if lvl >= 65 then
-        mob:addGambit(ai.t.TARGET, { ai.c.IS_ECOSYSTEM, xi.ecosystem.UNDEAD }, { ai.r.MA, ai.s.SPECIFIC, developed and xi.magic.spell.BANISH_II or xi.magic.spell.BANISH_III }, 45)
+        local banish = developed and { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.BANISH } or { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.BANISH_III }
+        mob:addGambit(ai.t.TARGET, { ai.c.IS_ECOSYSTEM, xi.ecosystem.UNDEAD }, banish, 45)
     end
 
     if developed then
