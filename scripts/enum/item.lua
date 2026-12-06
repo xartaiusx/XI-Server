@@ -10750,6 +10750,7 @@ xi.item =
     ZIAMET_BAZUBANDS                    = 23794,
     ZIAMET_SALVARS                      = 23795,
     ZIAMET_NAILS                        = 23796,
+    CREPUSCULAR_CLOAK                   = 23799,
     CANCRINE_APRON                      = 23800,
     CANCRINE_APRON_P1                   = 23801,
     AUCUBA_CROWN                        = 23802,
