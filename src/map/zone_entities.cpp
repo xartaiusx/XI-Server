@@ -130,7 +130,7 @@ void TracePetInsert(bool testServer, const CBaseEntity* entity, std::string_view
               << std::flush;
 }
 
-void TracePetMap(bool testServer, xi::ZoneId zone, const EntityList_t& pets, uint16 targetIndex, std::string_view phase)
+void TracePetMap(bool testServer, xi::ZoneId zone, const auto& pets, uint16 targetIndex, std::string_view phase)
 {
     if (!testServer || zone != xi::ZoneId::WestRonfaure)
     {
@@ -926,13 +926,19 @@ void CZoneEntities::rebuildSpatialGrid()
     spatialGrid_.clear();
     alwaysRelevantNpcs_.clear();
 
-    for (const EntityList_t* list : { &m_mobList, &m_petList, &m_trustList, &m_charList, &m_allyList, &m_TransportList })
+    const auto addEntities = [this](const auto& entities)
     {
-        for (const auto& [_, entity] : *list)
+        for (const auto& [_, entity] : entities)
         {
             spatialGrid_.add(entity);
         }
-    }
+    };
+    addEntities(m_mobList);
+    addEntities(m_petList);
+    addEntities(m_trustList);
+    addEntities(m_charList);
+    addEntities(m_allyList);
+    addEntities(m_TransportList);
 
     // NPCs file into the grid like everything else, and we collect the alwaysRelevant ones here (in
     // the loop we already pay) so SpawnNPCs can spawn them regardless of range - a 3x3 cell query
@@ -1423,7 +1429,7 @@ void CZoneEntities::SpawnTransport(CCharEntity* PChar)
 
 CBaseEntity* CZoneEntities::GetEntity(uint16 targid, uint8 filter)
 {
-    const auto findEntity = [&](const EntityList_t& entityList) -> CBaseEntity*
+    const auto findEntity = [&](const auto& entityList) -> CBaseEntity*
     {
         const auto it = entityList.find(targid);
         if (it != entityList.end())

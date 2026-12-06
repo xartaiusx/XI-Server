@@ -411,7 +411,7 @@ jobs:
           status-check-name: 'xi_test (${{ inputs.runner }}, ${{ inputs.build_type }})'
           annotate: true
           upload-artifact: true
-          artifact-name: 'xi_test-ctrf-${{ runner.os }}-${{ inputs.build_type }}'
+          artifact-name: "xi_test-ctrf-${{ runner.os }}-${{ inputs.build_type }}${{ inputs.windows_release_diagnostic && '-focused' || '' }}"
 
       - name: Upload sanitizer reports
         if: ${{ always() && contains(fromJSON('["ASAN", "UBSAN", "TSAN"]'), inputs.build_type) }}

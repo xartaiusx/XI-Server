@@ -177,3 +177,24 @@ jobs:
       multi_process: true
       windows_release_diagnostic: true
       windows_release_expected_lua_cases: 3
+
+
+  Windows_Release_Regression_Test:
+    name: Test full Windows Release after focused regression
+    needs:
+      - Windows_Release_Diagnostic_Build
+      - Windows_Release_Diagnostic_Test
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    uses: ./.github/workflows/runner_test.yml
+    with:
+      runner: windows-2025
+      build_type: Release
+      same_run_artifact: true
+      multi_process: true
+      xi_test: true
+      startup_checks: true

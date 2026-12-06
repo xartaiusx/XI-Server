@@ -25,6 +25,7 @@
 
 #include "common/timer.h"
 #include "common/types/fn.h"
+#include "common/types/hash_map.h"
 
 #include "data/enums/music_slot.h"
 
@@ -144,7 +145,12 @@ private:
     // NOTE: These are all keyed by targid
     EntityList_t m_allyList;
     EntityList_t m_mobList;
+#ifdef _WIN32
+    // Windows Release has stalled shifting dense-map buckets during native pet churn.
+    HashMap<uint16, CBaseEntity*> m_petList;
+#else
     EntityList_t m_petList;
+#endif
     EntityList_t m_trustList;
     EntityList_t m_npcList;
     EntityList_t m_TransportList;
