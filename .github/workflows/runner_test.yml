@@ -47,6 +47,11 @@ on:
         required: false
         type: boolean
         default: false
+      windows_release_raise_diagnostic:
+        description: 'Select the WHM Raise prefix and preserve its fixture progress.'
+        required: false
+        type: boolean
+        default: false
       windows_release_expected_lua_cases:
         description: 'Expected Lua report size for the diagnostic revision.'
         required: false
@@ -218,6 +223,7 @@ jobs:
         env:
           XI_TEST_PROGRESS: '1'
           XI_TEST_FULL_TRACE: ${{ inputs.windows_release_full_trace }}
+          XI_TEST_RAISE_TRACE: ${{ inputs.windows_release_raise_diagnostic && '1' || '0' }}
           XI_TEST_TRUST_MAP_TRACE: ${{ inputs.windows_release_full_trace && '1' || '0' }}
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
@@ -250,6 +256,15 @@ jobs:
               'summons exactly one PC plus the locked 17-Trust QA alliance',
           )
           suite = 'modules::Module: Trust evidence lanes'
+          file_selector, expected_skips = r'trust_evidence_lanes\.lua$', 23
+          if os.environ['XI_TEST_RAISE_TRACE'] == '1':
+              cases = (
+                  'lets baseline Cherukiki naturally Raise retained Val with native costs',
+                  'lets baseline Karaha Baruha naturally Raise retained Val without job conversion',
+                  'uses canonical WHM Raise level thresholds for both ordinary baseline healers',
+              )
+              suite = 'systems::trusts::Ordinary default WHM recovery'
+              file_selector, expected_skips = r'default_healer_raise\.lua$', 11
           full_trace = os.environ['XI_TEST_FULL_TRACE'] == 'true'
           if full_trace and b'[XI_TEST_TRUST_MAP]' not in image:
               raise SystemExit('The full Release binary does not have the Trust map markers.')
@@ -261,7 +276,7 @@ jobs:
               timeout = FULL_TRACE_SECONDS
           else:
               selector = f"^{suite}::({'|'.join(cases)})$"
-              arguments = ['--file', r'trust_evidence_lanes\.lua$', '--filter', selector, '--retry', '0']
+              arguments = ['--file', file_selector, '--filter', selector, '--retry', '0']
               watched_labels = ()
               timeout = 120
           arguments += ['--output', str(report)]
@@ -276,9 +291,10 @@ jobs:
               except subprocess.TimeoutExpired:
                   minutes = timeout // 60
                   output.write(f'\n[XI_TEST_LIMIT] xi_test timed out after {minutes} minutes.\n'.encode())
-                  if not full_trace:
-                      raise SystemExit(124)
                   returncode = 124
+              else:
+                  output.write(f'\n[XI_TEST_EXIT] child=0x{returncode & 0xffffffff:08x}\n'.encode())
+              exit_status = returncode if 0 <= returncode <= 255 else 1
               stop = time.time_ns() // 1_000_000
 
               try:
@@ -299,7 +315,7 @@ jobs:
                       selection_complete = (
                           tuple(row['name'] for row in rows) == cases
                           and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
-                          and summary['skipped'] == 23 and summary['flaky'] == 0
+                          and summary['skipped'] == expected_skips and summary['flaky'] == 0
                       )
                   complete = (
                       type(summary['tests']) is int and summary['tests'] == expected == len(rows)
@@ -314,12 +330,12 @@ jobs:
                       raise ValueError('incomplete report')
               except (OSError, ValueError, KeyError, TypeError):
                   output.write(b'\n[XI_TEST_REPORT] Missing or incomplete Lua report.\n')
-                  raise SystemExit(returncode or 65)
+                  raise SystemExit(exit_status or 65)
               output.write(b'\n[XI_TEST_REPORT] Complete Lua report validated.\n')
 
           with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as outputs:
               print('report_valid=true', file=outputs)
-          raise SystemExit(returncode)
+          raise SystemExit(exit_status)
           PY
 
       - name: Preserve Windows Release progress
@@ -366,6 +382,13 @@ jobs:
               r'^\[XI_TEST_TRUST_MAP\] (?:ZONE_INSERT|GRID|VIEWER_INSERT)_(?:BEGIN|END) key=([0-9]{1,5})$'
           )
           cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
+          raise_phase = re.compile(
+              r'^\[XI_TEST_RAISE\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
+              r'healer=(?:1|2) level=(?:24|25|55|56|69|70|99) '
+              r'phase=(?:(?:CLEAR|PLAYER|HEALER|TANK|KO|RECOVERY)_(?:BEGIN|END)|COMPLETE)$'
+          )
+          child_exit = re.compile(r'^\[XI_TEST_EXIT\] child=0x[0-9a-f]{8}$')
+          crash = re.compile(r'^Crash reason:  (EXCEPTION_[A-Z_]{1,32}|structured-exception)$')
           fixed = {
               '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
               '[XI_TEST_LIMIT] xi_test timed out after 45 minutes.',
@@ -420,6 +443,10 @@ jobs:
                               recent_trust_map.append(message)
                           elif summary := cpp.search(message):
                               print(summary.group(), file=evidence)
+                          elif raise_phase.fullmatch(message) or child_exit.fullmatch(message):
+                              print(message, file=evidence)
+                          elif match := crash.fullmatch(message):
+                              print(f'[XI_TEST_CRASH] {match[1]}', file=evidence)
                           elif message in fixed:
                               print(message, file=evidence)
               for marker in recent_progress:

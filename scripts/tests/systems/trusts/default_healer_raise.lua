@@ -6,6 +6,17 @@ describe('Ordinary default WHM recovery', function()
     local fixtureOwner
     local healers = { xi.magic.spell.CHERUKIKI, xi.magic.spell.KARAHA_BARUHA }
 
+    local tracing = os.getenv('XI_TEST_RAISE_TRACE') == '1'
+
+    local function trace(spell, level, phase)
+        if tracing then
+            local ordinal = spell == healers[1] and 1 or 2
+            io.stdout:write(string.format('[XI_TEST_RAISE] %s healer=%d level=%d phase=%s\n',
+                os.date('!%Y-%m-%dT%H:%M:%SZ'), ordinal, level or 99, phase))
+            io.stdout:flush()
+        end
+    end
+
     local function findTrust(spell)
         local owner = assert(fixtureOwner)
         for _, member in ipairs(owner:getPartyWithTrusts()) do
@@ -19,9 +30,12 @@ describe('Ordinary default WHM recovery', function()
 
     local function fixture(spell, level, name)
         if fixtureOwner then
+            trace(spell, level, 'CLEAR_BEGIN')
             fixtureOwner:clearTrusts()
+            trace(spell, level, 'CLEAR_END')
         end
 
+        trace(spell, level, 'PLAYER_BEGIN')
         fixtureOwner = xi.test.world:spawnPlayer({ name = name or 'Twills', zone = xi.zone.WEST_RONFAURE,
             job = xi.job.RDM, level = level or 99 })
         fixtureOwner:setGMLevel(5)
@@ -31,8 +45,13 @@ describe('Ordinary default WHM recovery', function()
         fixtureOwner:addKeyItem(xi.keyItem.RHAPSODY_IN_WHITE)
         fixtureOwner:addKeyItem(xi.keyItem.RHAPSODY_IN_CRIMSON)
         assert(fixtureOwner.actions:prepareSoloTrustParty())
+        trace(spell, level, 'PLAYER_END')
+        trace(spell, level, 'HEALER_BEGIN')
         assert(fixtureOwner:spawnTrust(spell) ~= nil)
+        trace(spell, level, 'HEALER_END')
+        trace(spell, level, 'TANK_BEGIN')
         assert(fixtureOwner:spawnTrust(xi.magic.spell.VALAINERAL) ~= nil)
+        trace(spell, level, 'TANK_END')
         local healer = assert(findTrust(spell))
         local val = assert(findTrust(xi.magic.spell.VALAINERAL))
         assert(healer:getMainJob() == xi.job.WHM and not healer:isDevelopedTrust())
@@ -88,10 +107,14 @@ describe('Ordinary default WHM recovery', function()
         end)
 
         assert(healer:getMP() >= 150, 'native baseline mana must support the positive premise')
+        trace(spell, level, 'KO_BEGIN')
         knockOut(val)
+        trace(spell, level, 'KO_END')
+        trace(spell, level, 'RECOVERY_BEGIN')
         waitFor(function()
             return not val:isDead()
         end)
+        trace(spell, level, 'RECOVERY_END')
 
         assert(#rows.starts == 1 and #rows.uses == 1 and #rows.interrupts == 0)
         assert(rows.starts[1].spell == expected and rows.uses[1].spell == expected)
@@ -103,6 +126,7 @@ describe('Ordinary default WHM recovery', function()
             healer:getMainLvl() == mlvl and healer:getSubLvl() == slvl and not healer:isDevelopedTrust())
         assert(healer:getSpellListId() == list, 'the shared native catalog identity must not be replaced')
         assert(not owner:isEngaged() and not healer:isEngaged())
+        trace(spell, level, 'COMPLETE')
     end
 
     before_each(function()
@@ -125,10 +149,15 @@ describe('Ordinary default WHM recovery', function()
         for _, spell in ipairs(healers) do
             local healer, val = fixture(spell, 24)
             local rows = observe(healer, val)
+            trace(spell, 24, 'KO_BEGIN')
             knockOut(val)
+            trace(spell, 24, 'KO_END')
+            trace(spell, 24, 'RECOVERY_BEGIN')
             xi.test.world:skipTime(3)
             xi.test.world:skipTime(3)
+            trace(spell, 24, 'RECOVERY_END')
             assert(#rows.starts == 0 and val:getHP() == 0 and val:canReceiveTrustRaise())
+            trace(spell, 24, 'COMPLETE')
             for _, tier in ipairs({ { 25, 12 }, { 55, 12 }, { 56, 13 }, { 69, 13 }, { 70, 140 } }) do
                 natural(spell, tier[1], tier[2])
             end

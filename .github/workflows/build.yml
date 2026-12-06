@@ -14,6 +14,10 @@ on:
         description: 'Run the full Windows Release suite after focused success.'
         type: boolean
         default: false
+      windows_release_raise_diagnostic:
+        description: 'Focus the existing Windows diagnostic on the three WHM Raise prefix cases.'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -180,7 +184,8 @@ jobs:
       same_run_artifact: true
       multi_process: true
       windows_release_diagnostic: true
-      windows_release_expected_lua_cases: 2
+      windows_release_raise_diagnostic: ${{ inputs.windows_release_raise_diagnostic }}
+      windows_release_expected_lua_cases: ${{ inputs.windows_release_raise_diagnostic && 3 || 2 }}
 
   Windows_Release_Regression_Test:
     if: ${{ inputs.windows_release_follow_full }}
@@ -203,4 +208,5 @@ jobs:
       xi_test: true
       startup_checks: true
       windows_release_full_trace: true
+      windows_release_raise_diagnostic: ${{ inputs.windows_release_raise_diagnostic }}
       windows_release_expected_lua_cases: 1809
