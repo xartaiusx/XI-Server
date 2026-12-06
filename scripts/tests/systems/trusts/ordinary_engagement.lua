@@ -1631,9 +1631,8 @@ describe('Ordinary Trust engagement', function()
         assert(observed.addleStarts == 0 and not iroha:hasRecast(xi.recast.MAGIC, xi.magic.spell.ADDLE))
     end)
 
-    local function ordinaryIrohaAquaveil(options)
+    local function prepareOrdinaryIrohaAquaveil(options)
         local spellId = xi.magic.spell.AQUAVEIL
-        local cureId = xi.magic.spell.CURE_IV
         local mob = fixtureMob('Ordinary_Iroha_Aquaveil', 0)
         playerSpell(mob, xi.magic.spell.PARALYZE)
         assert(onTarget(iroha, mob) and not owner:isEngaged())
@@ -1712,6 +1711,13 @@ describe('Ordinary Trust engagement', function()
             assert(iroha:addStatusEffect(xi.effect.AQUAVEIL, { power = 3, duration = 180, origin = iroha }))
         end
 
+        return mob, mp, nextNativeHit
+    end
+
+    local function ordinaryIrohaAquaveil(options)
+        local spellId = xi.magic.spell.AQUAVEIL
+        local cureId = xi.magic.spell.CURE_IV
+        local mob, mp, nextNativeHit = prepareOrdinaryIrohaAquaveil(options)
         local started = {}
         local finished = {}
         local interrupted = {}
@@ -1759,8 +1765,7 @@ describe('Ordinary Trust engagement', function()
             woundOwner()
         end
 
-        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
-        if options.protectCure then
+        local function verifyProtectedCure()
             assert(advanceUntil(finished, 1, 18), 'ordinary Iroha must finish self-only Aquaveil under tank pressure')
             assert(#started == 1 and started[1] == spellId and #finished == 1 and finished[1] == spellId)
             local ward = assert(iroha:getStatusEffect(xi.effect.AQUAVEIL))
@@ -1778,6 +1783,11 @@ describe('Ordinary Trust engagement', function()
             assert(#finished == 1 and #interrupted == 0 and owner:getHP() == hp)
             assert(advanceUntil(finished, 2, 9) and finished[2] == cureId and #interrupted == 0)
             assert(owner:getHP() > hp and iroha:getMP() == mp - 12 - 88)
+        end
+
+        require('scripts/actions/spells/trust/iroha_ii').onMobSpawn(iroha)
+        if options.protectCure then
+            verifyProtectedCure()
         elseif options.urgent then
             assert(advanceUntil(started, 1, 8) and started[1] == cureId and iroha:getCurrentAction() == 30)
             local hp = owner:getHP()
@@ -3213,6 +3223,17 @@ describe('Ordinary Trust engagement', function()
             }
         end)
 
+        local function verifyCircleBladeOpening(hp)
+            local packetHits = circleBladePacketHits(skillId)
+            local damage = hp - primary:getHP()
+            assert(finish.resolvedId == skillId and finish.targetId == primaryId)
+            assert(finish.category == xi.action.category.WEAPONSKILL_FINISH and finish.partnerTP == 2000)
+            assert(finish.tpSpent == spent and finish.tpLeft > 0 and finish.tpLeft < spent and val:getTP() == finish.tpLeft)
+            assert(damage > 0 and damage == finish.damage and damage == packetHits[primaryId])
+            assert(onTarget(val, primary) and not owner:isEngaged() and owner:hasClaim(primary))
+            return damage
+        end
+
         val:setMP(val:getMaxMP())
         val:setTP(spent)
         local holdHP = primary:getHP()
@@ -3245,13 +3266,7 @@ describe('Ordinary Trust engagement', function()
 
             outcomes[#outcomes + 1] = string.format('%d=%d', seed, finish and finish.skillId or 0)
             if finish and finish.skillId == skillId then
-                local packetHits = circleBladePacketHits(skillId)
-                local damage = hp - primary:getHP()
-                assert(finish.resolvedId == skillId and finish.targetId == primaryId)
-                assert(finish.category == xi.action.category.WEAPONSKILL_FINISH and finish.partnerTP == 2000)
-                assert(finish.tpSpent == spent and finish.tpLeft > 0 and finish.tpLeft < spent and val:getTP() == finish.tpLeft)
-                assert(damage > 0 and damage == finish.damage and damage == packetHits[primaryId])
-                assert(onTarget(val, primary) and not owner:isEngaged() and owner:hasClaim(primary))
+                local damage = verifyCircleBladeOpening(hp)
                 val:removeListener('ORDINARY_CIRCLE_BLADE_OPENER')
                 print(string.format('VAL_CIRCLE_OPENER|seed=%d|choices=%s|target=%d|damage=%d|tp=%d->%d|hold=1999|partner=2000',
                     seed, table.concat(outcomes, ','), primaryId, damage, spent, finish.tpLeft))
