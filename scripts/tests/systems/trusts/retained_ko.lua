@@ -5,6 +5,15 @@
 describe('Approved Trust KO recovery', function()
     ---@type CClientEntityPair
     local owner
+    local traceEnabled = os.getenv('XI_TEST_RETAINED_KO_TRACE') == '1'
+    local traceCase = false
+
+    local function trace(phase)
+        if traceCase then
+            io.stdout:write('[XI_TEST_RETAINED_KO] ' .. phase .. '\n')
+            io.stdout:flush()
+        end
+    end
 
     local function valaineral()
         for _, member in ipairs(owner:getPartyWithTrusts()) do
@@ -110,11 +119,15 @@ describe('Approved Trust KO recovery', function()
     end
 
     local function recoveryHealer(name)
+        trace('CLEAR_BEGIN')
         owner:clearTrusts()
+        trace('CLEAR_END')
         xi.test.world:setSetting('main.ENABLE_TRUST_CASTING', 1)
         xi.test.world:setSetting('main.ENABLE_MOCHIRII_TWILLS_TRUST_GAMEPLAY', true)
         xi.test.world:setSetting('main.ENABLE_MOCHIRII_TWILLS_FULL_ALLIANCE', false)
+        trace('PLAYER_BEGIN')
         owner = xi.test.world:spawnPlayer({ name = name or 'Twills', zone = xi.zone.WEST_RONFAURE, job = xi.job.RDM, level = 99 })
+        trace('PLAYER_END')
         owner:setGMLevel(5)
         owner:setVisibleGMLevel(0)
         owner:setCharVar('MochiriiTrustAllianceAccess', 1)
@@ -122,8 +135,12 @@ describe('Approved Trust KO recovery', function()
         owner:addKeyItem(xi.keyItem.RHAPSODY_IN_WHITE)
         owner:addKeyItem(xi.keyItem.RHAPSODY_IN_CRIMSON)
         assert(owner.actions:prepareSoloTrustParty())
+        trace('HEALER_BEGIN')
         assert(owner:spawnTrust(xi.magic.spell.FERREOUS_COFFIN) ~= nil)
+        trace('HEALER_END')
+        trace('TANK_BEGIN')
         assert(owner:spawnTrust(xi.magic.spell.VALAINERAL) ~= nil)
+        trace('TANK_END')
         local healer
         for _, member in ipairs(owner:getPartyWithTrusts()) do
             if
@@ -138,10 +155,12 @@ describe('Approved Trust KO recovery', function()
         local starts = {}
         local finishes = {}
         healer:addListener('MAGIC_START', 'RETAINED_BASELINE_RAISE_START', function(caster, target, spell)
+            trace('MAGIC_START')
             table.insert(starts, { target = target:getID(), spell = spell:getID(), mp = caster:getMP() })
         end)
 
         healer:addListener('MAGIC_USE', 'RETAINED_BASELINE_RAISE_USE', function(caster, target, spell)
+            trace('MAGIC_USE')
             table.insert(finishes, { target = target:getID(), spell = spell:getID(), mp = caster:getMP() })
         end)
 
@@ -150,8 +169,13 @@ describe('Approved Trust KO recovery', function()
 
     local function waitForRecovery(predicate)
         for _ = 1, 45 do
+            trace('WAIT_BEGIN')
             xi.test.world:skipTime(1)
-            if predicate() then
+            trace('WAIT_END')
+            trace('PREDICATE_BEGIN')
+            local completed = predicate()
+            trace('PREDICATE_END')
+            if completed then
                 return
             end
         end
@@ -160,6 +184,7 @@ describe('Approved Trust KO recovery', function()
     end
 
     before_each(function()
+        traceCase = false
         xi.test.world:setSetting('main.TRUST_JOB99_VALAINERAL', true)
         owner = xi.test.world:spawnPlayer({ name = 'TrustKOProbe', zone = xi.zone.WEST_RONFAURE, job = xi.job.PLD, level = 99 })
         assert(owner:spawnTrust(xi.magic.spell.VALAINERAL) ~= nil)
@@ -167,6 +192,7 @@ describe('Approved Trust KO recovery', function()
     end)
 
     it('lets a baseline healer naturally Raise the retained Val without an enemy or job conversion', function()
+        traceCase = traceEnabled
         local healer, starts, finishes = recoveryHealer()
         assert(owner:canUseTwillsTrustGameplay())
         local trust = requiredValaineral()
@@ -179,7 +205,13 @@ describe('Approved Trust KO recovery', function()
             spawned = spawned + 1
         end)
 
+        if traceCase then
+            trust:setLocalVar('TraceRetainedKo', 1)
+        end
+
+        trace('KO_BEGIN')
         knockOut(trust)
+        trace('KO_END')
         waitForRecovery(function()
             return not trust:isDead()
         end)

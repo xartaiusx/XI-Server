@@ -36,9 +36,11 @@
 #endif
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -137,6 +139,29 @@ auto writeMiniDump(PEXCEPTION_POINTERS info) -> Maybe<std::string>
     return std::string(path);
 }
 
+void traceTestFault(const EXCEPTION_RECORD& fault)
+{
+    const auto* enabled = std::getenv("XI_TEST_RETAINED_KO_TRACE");
+    if (!enabled || std::string_view(enabled) != "1" || fault.ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+    {
+        return;
+    }
+
+    MEMORY_BASIC_INFORMATION image{};
+    const auto               executable = GetModuleHandleW(nullptr);
+    if (executable && VirtualQuery(fault.ExceptionAddress, &image, sizeof(image)) && image.Type == MEM_IMAGE &&
+        image.AllocationBase == executable)
+    {
+        const auto offset = reinterpret_cast<std::uintptr_t>(fault.ExceptionAddress) - reinterpret_cast<std::uintptr_t>(executable);
+        std::fprintf(stderr, "[XI_TEST_FAULT] image=xi_test rva=0x%lx\n", static_cast<unsigned long>(offset));
+    }
+    else
+    {
+        std::fputs("[XI_TEST_FAULT] image=other\n", stderr);
+    }
+    std::fflush(stderr);
+}
+
 LONG WINAPI unhandledExceptionFilter(PEXCEPTION_POINTERS info)
 {
     const auto code = info->ExceptionRecord->ExceptionCode;
@@ -148,6 +173,7 @@ LONG WINAPI unhandledExceptionFilter(PEXCEPTION_POINTERS info)
 
     if (debug::beginCrashReport())
     {
+        traceTestFault(*info->ExceptionRecord);
         // Write the minidump first (it snapshots all threads) when opted in, then capture the
         // main thread's stack for the tombstone (nullopt when the fault is on the main thread).
         const auto dumpPath  = minidumpEnabled.load(std::memory_order_acquire) ? writeMiniDump(info) : std::nullopt;

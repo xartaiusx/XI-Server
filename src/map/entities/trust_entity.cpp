@@ -49,12 +49,29 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
+#include <string_view>
 
 namespace
 {
 
 constexpr int8 kTrustDefaultShieldSize = 3;
+
+void TraceRetainedKo(CTrustEntity* trust, std::string_view phase)
+{
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_RETAINED_KO_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    if (enabled && trust->GetLocalVar("TraceRetainedKo") == 1)
+    {
+        std::cout << "[XI_TEST_RETAINED_KO] " << phase << '\n'
+                  << std::flush;
+    }
+}
 
 } // namespace
 
@@ -151,13 +168,17 @@ void CTrustEntity::SyncRecoveryView()
         return;
     }
 
+    TraceRetainedKo(this, "VIEW_BEGIN");
     loc.zone->ForEachCharInstance(this, [this](CCharEntity* observer)
                                   {
                                       if (observer->loc.zone == loc.zone && observer->PInstance == PInstance)
                                       {
+                                          TraceRetainedKo(this, "VIEWER_BEGIN");
                                           loc.zone->SpawnTRUSTs(observer);
+                                          TraceRetainedKo(this, "VIEWER_END");
                                       }
                                   });
+    TraceRetainedKo(this, "VIEW_END");
 }
 
 auto CTrustEntity::OfferRaise(TrustRaiseOptions options) -> bool
@@ -168,9 +189,11 @@ auto CTrustEntity::OfferRaise(TrustRaiseOptions options) -> bool
         return false;
     }
 
+    TraceRetainedKo(this, "OFFER_BEGIN");
     pendingRaise_ = options;
     state->allowSendRaise();
     SyncRecoveryView();
+    TraceRetainedKo(this, "OFFER_END");
     return true;
 }
 
@@ -197,13 +220,17 @@ auto CTrustEntity::CompleteRaise() -> bool
 
     const auto options = *pendingRaise_;
     weaknessLevel_     = std::max<uint16>(weaknessLevel_, 1);
+    TraceRetainedKo(this, "WEAKNESS_BEGIN");
     if (!StatusEffectContainer->AddStatusEffect(xi::StatusEffect::Weakness, static_cast<uint16>(xi::StatusEffect::Weakness), weaknessLevel_, 0s, trustrecovery::WeaknessDuration(options)))
     {
         return false;
     }
+    TraceRetainedKo(this, "WEAKNESS_END");
     pendingRaise_.reset();
     // Native Weakness updates/clamps HP and MP. Raise returns HP, never refills MP.
+    TraceRetainedKo(this, "HP_BEGIN");
     addHP(trustrecovery::ReturnedHP(GetMaxHP(), options.tier));
+    TraceRetainedKo(this, "HP_END");
 
     if (options.grantReraiseIII)
     {
@@ -232,8 +259,10 @@ auto CTrustEntity::CompleteRaise() -> bool
             result.animation = ActionAnimation::Arise;
             break;
     }
+    TraceRetainedKo(this, "ACTION_BEGIN");
     trustutils::LogTrustActionPacket(this, action, this, "trust_raise_finish");
     loc.zone->PushPacket(this, CHAR_INRANGE_SELF, std::make_unique<GP_SERV_COMMAND_BATTLE2>(action));
+    TraceRetainedKo(this, "ACTION_END");
     updatemask |= UPDATE_HP;
     return true;
 }

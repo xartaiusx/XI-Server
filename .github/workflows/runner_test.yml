@@ -224,6 +224,7 @@ jobs:
           XI_TEST_PROGRESS: '1'
           XI_TEST_FULL_TRACE: ${{ inputs.windows_release_full_trace }}
           XI_TEST_RAISE_TRACE: ${{ inputs.windows_release_raise_diagnostic && '1' || '0' }}
+          XI_TEST_RETAINED_KO_TRACE: ${{ inputs.windows_release_full_trace && inputs.windows_release_raise_diagnostic && '1' || '0' }}
           XI_TEST_TRUST_MAP_TRACE: ${{ inputs.windows_release_full_trace && '1' || '0' }}
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
@@ -415,6 +416,12 @@ jobs:
               r'phase=(?:(?:CLEAR|PLAYER|HEALER|TANK|KO|RECOVERY)_(?:BEGIN|END)|COMPLETE|'
               r'MAGIC_(?:START|USE|INTERRUPTED)|RECOVERY_TIMEOUT)$'
           )
+          retained = re.compile(
+              r'^\[XI_TEST_RETAINED_KO\] (?:'
+              r'(?:CLEAR|PLAYER|HEALER|TANK|KO|WAIT|PREDICATE|OFFER|VIEW|VIEWER|WEAKNESS|HP|ACTION)_(?:BEGIN|END)|'
+              r'MAGIC_START|MAGIC_USE)$'
+          )
+          fault = re.compile(r'^\[XI_TEST_FAULT\] (?:image=xi_test rva=0x[0-9a-f]{1,8}|image=other)$')
           child_exit = re.compile(r'^\[XI_TEST_EXIT\] child=0x[0-9a-f]{8}$')
           crash = re.compile(r'^Crash reason:  (EXCEPTION_[A-Z_]{1,32}|structured-exception|unhandled-exception)$')
           fixed = {
@@ -471,7 +478,8 @@ jobs:
                               recent_trust_map.append(message)
                           elif summary := cpp.search(message):
                               print(summary.group(), file=evidence)
-                          elif raise_phase.fullmatch(message) or child_exit.fullmatch(message):
+                          elif (raise_phase.fullmatch(message) or retained.fullmatch(message)
+                                or fault.fullmatch(message) or child_exit.fullmatch(message)):
                               print(message, file=evidence)
                           elif match := crash.fullmatch(message):
                               print(f'[XI_TEST_CRASH] {match[1]}', file=evidence)
