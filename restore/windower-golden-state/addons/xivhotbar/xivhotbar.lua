@@ -60,6 +60,7 @@ config.save(settings)
 -- Load theme options according to settings --
 local theme = require('theme')
 local theme_options = theme.apply(settings)
+local layout_x, layout_y = 0, 0
 
 -- Addon Dependencies --
 local keyboard = require('lib/keyboard_mapper')
@@ -92,11 +93,23 @@ end
 
 -- initialize addon --
 function initialize()
+    local windower_player = windower.ffxi.get_player()
+    if windower_player.name == 'Twills' then
+        local screen = windower.get_windower_settings()
+        -- Keep the stored 2560 x 1600 layout relative to the bottom center.
+        layout_x = math.floor((screen.ui_x_res - 2560) / 2)
+        layout_y = screen.ui_y_res - 1600
+        for _, offset in pairs(theme_options.offsets) do
+            offset.OffsetX = offset.OffsetX + layout_x
+            offset.OffsetY = offset.OffsetY + layout_y
+        end
+    else
+        layout_x, layout_y = 0, 0
+    end
 
     keyboard:parse_keybinds()
     ui:setup(theme_options)
     box:init(theme_options)
-    local windower_player = windower.ffxi.get_player()
     local server = resources.servers[windower.ffxi.get_info().server]
         and resources.servers[windower.ffxi.get_info().server].en
         or "PrivateServer_"..tostring(windower.ffxi.get_info().server)
@@ -193,8 +206,8 @@ end)
 local function save_hotbar(hotbar, index)
     if index <= theme_options.rows then
         local x, y = box:get_pos(index)
-        hotbar.OffsetX = x
-        hotbar.OffsetY = y
+        hotbar.OffsetX = x - layout_x
+        hotbar.OffsetY = y - layout_y
     end
 end
 

@@ -1103,10 +1103,15 @@ local function place_tooltip(self, hover)
     tooltip_x = math.max(margin, math.min(tooltip_x, self.scaled_pos_x - width - margin))
     local tooltip_y = math.max(margin, math.min(hover.cursor_y, self.scaled_pos_y - height - margin))
 
-    -- Keep EnemyBar's six possible status rows and resource text clear at the Mochirii UI size.
+    -- Match Enemybar's centered rectangle and leave room for six status rows.
+    local bar_width = math.min(self.scaled_pos_x - 64, 600)
+    local bar_left = math.floor((self.scaled_pos_x - bar_width) / 2)
+    local bar_top = self.scaled_pos_y - 338
+    local bar_bottom = self.scaled_pos_y - 172
     if
-        self.scaled_pos_x >= 2560 and self.scaled_pos_y >= 1600 and
-        tooltip_x < 1580 and tooltip_x + width > 980 and tooltip_y < 1428 and tooltip_y + height > 1262
+        self.scaled_pos_x >= 360 and self.scaled_pos_y >= 480 and
+        tooltip_x < bar_left + bar_width and tooltip_x + width > bar_left and
+        tooltip_y < bar_bottom and tooltip_y + height > bar_top
     then
         local info = windower.ffxi.get_info()
         local target = windower.ffxi.get_mob_by_target('t')
@@ -1117,7 +1122,7 @@ local function place_tooltip(self, hover)
             type(target.id) == 'number' and target.id >= 1 and target.id <= 4294967295 and target.id % 1 == 0 and
             type(target.index) == 'number' and target.index >= 1 and target.index <= 4095 and target.index % 1 == 0
         then
-            tooltip_y = math.max(margin, 1262 - height - margin)
+            tooltip_y = math.max(margin, bar_top - height - margin)
         end
     end
 

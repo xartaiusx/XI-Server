@@ -105,8 +105,8 @@
     },
     {
       "relativePath": "addons/enemybar/targetBar.lua",
-      "bytes": 7507,
-      "sha256": "fbf0e5e52e0b2b92a706e8af8deeb8dca6a79bec3eeffc726576b520245ebe0e"
+      "bytes": 7346,
+      "sha256": "5f673bc07f6997f82ce7f265d4bd1ac37afab2e9397abc372e1f8da0d611ccba"
     },
     {
       "relativePath": "addons/xivhotbar/data/Twills/General.lua",
@@ -145,13 +145,13 @@
     },
     {
       "relativePath": "addons/xivhotbar/lib/ui.lua",
-      "bytes": 46444,
-      "sha256": "8ea10840b22342b4d3611a020a4af47dd604e38a451ffcc01354a56eb454da0c"
+      "bytes": 46685,
+      "sha256": "32953e5c2d10f677595a48646eeffb5ed37d8d8a7900dfa40d34b0b37054bebb"
     },
     {
       "relativePath": "addons/xivhotbar/xivhotbar.lua",
-      "bytes": 17725,
-      "sha256": "130a0311f680b14572d13169dc242c301ae9bd6a84ba794db9e93e5c6750eace"
+      "bytes": 18289,
+      "sha256": "1a341ba7efee5286b7c83e0d8f1291fe366181e47c049e7878fe39e06e1f04b1"
     },
     {
       "relativePath": "plugins/settings/Config.xml",
