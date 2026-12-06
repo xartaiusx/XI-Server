@@ -920,11 +920,16 @@ bool trustcombat::IsValaineralBanishgaTarget(CBattleEntity* actor, CBattleEntity
 
 bool trustcombat::CanUseValaineralBanishga(CBattleEntity* actor, CBattleEntity* primary)
 {
+    auto* spell = spell::GetSpell(SpellID::Banishga);
+    if (!spell)
+    {
+        return false;
+    }
+
     auto* trust = dynamic_cast<CTrustEntity*>(actor);
     auto* owner = trust ? dynamic_cast<CCharEntity*>(trust->PMaster) : nullptr;
-    auto* spell = spell::GetSpell(SpellID::Banishga);
     if (!trust || trust->trustID() != static_cast<uint16>(SpellID::Valaineral) || !trustdevelopment::IsEnabled(trust) ||
-        !CanUseOrdinaryTrustCombat(owner, trust) || trust->GetBattleTarget() != primary || !spell ||
+        !CanUseOrdinaryTrustCombat(owner, trust) || trust->GetBattleTarget() != primary ||
         spell->getAOE() != SPELLAOE_RADIAL || !IsValaineralBanishgaTarget(trust, primary) ||
         primary->m_EcoSystem != xi::Ecosystem::Undead || !trust->CanSeeTarget(primary) ||
         !trust->CanUseSpell(spell) || !battleutils::CanAffordSpell(trust, spell, 0, battleutils::SpellCostCheck::Guaranteed))
@@ -946,16 +951,16 @@ bool trustcombat::CanUseValaineralBanishga(CBattleEntity* actor, CBattleEntity* 
         return false;
     }
 
-    int undead = 0;
+    bool hasAdditionalUndead = false;
     for (auto* recipient : finder.m_targets)
     {
         if (!IsValaineralBanishgaTarget(trust, recipient))
         {
             return false;
         }
-        undead += (recipient->m_EcoSystem == xi::Ecosystem::Undead);
+        hasAdditionalUndead |= recipient != primary && recipient->m_EcoSystem == xi::Ecosystem::Undead;
     }
-    return undead >= 2;
+    return hasAdditionalUndead;
 }
 
 auto trustcombat::SleepApplication(CBattleEntity* actor, CBattleEntity* target) -> uint64

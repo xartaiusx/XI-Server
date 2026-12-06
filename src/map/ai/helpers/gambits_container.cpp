@@ -29,6 +29,7 @@
 #include "ai/states/petskill_state.h"
 #include "ai/states/range_state.h"
 #include "ai/states/weaponskill_state.h"
+#include "common/utils.h"
 #include "enmity_container.h"
 #include "lua/luautils.h"
 #include "notoriety_container.h"
@@ -242,7 +243,7 @@ auto ResolveIrohaCuraga(CTrustEntity* trust, CBattleEntity*& target) -> Maybe<Sp
     {
         auto* spell = spell::GetSpell(curagas[i].first);
         ready[i]    = spell && spell->getSpellFamily() == SPELLFAMILY_CURAGA &&
-                      spell->getAOE() == geometry->getAOE() && spell->getRadius() == geometry->getRadius() &&
+                      spell->getAOE() == geometry->getAOE() && essentiallyEqual(spell->getRadius(), geometry->getRadius()) &&
                       spell->getValidTarget() == geometry->getValidTarget() && trust->CanUseSpell(spell) &&
                       battleutils::CanAffordSpell(trust, spell, 0, battleutils::SpellCostCheck::Guaranteed);
     }
@@ -257,8 +258,12 @@ auto ResolveIrohaCuraga(CTrustEntity* trust, CBattleEntity*& target) -> Maybe<Sp
         auto* cura     = spell::GetSpell(SpellID::Cura_III);
         auto* curagaII = spell::GetSpell(SpellID::Curaga_II);
         auto* cureII   = spell::GetSpell(SpellID::Cure_II);
-        if (!trust->PAI->IsEngaged() || !cura || !curagaII || !cureII ||
-            cura->getSpellFamily() != SPELLFAMILY_CURA || cura->getAOE() != SPELLAOE_RADIAL ||
+        if (!cura || !curagaII || !cureII)
+        {
+            return std::nullopt;
+        }
+
+        if (!trust->PAI->IsEngaged() || cura->getSpellFamily() != SPELLFAMILY_CURA || cura->getAOE() != SPELLAOE_RADIAL ||
             cura->getValidTarget() != TARGET_SELF || !trust->CanUseSpell(cura) ||
             !battleutils::CanAffordSpell(trust, cura, 0, battleutils::SpellCostCheck::Guaranteed) ||
             battleutils::CanAffordSpell(trust, curagaII, 0, battleutils::SpellCostCheck::Guaranteed) ||
