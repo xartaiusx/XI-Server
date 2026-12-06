@@ -1,11 +1,42 @@
+local tracing = os.getenv('XI_TEST_PROGRESS') == '1'
+
+local function traceWeekday(case, phase)
+    if tracing then
+        local utc = os.date('!%Y-%m-%dT%H:%M:%SZ')
+        local weekday = VanadielDayOfTheWeek()
+        io.stdout:write(string.format('[XI_TEST_SMN_WEEKDAY] %s %s %s weekday=%d\n', utc, case, phase, weekday))
+        io.stdout:flush()
+    end
+end
+
 ---@param player CClientEntityPair
 ---@param cost integer
-local function verifyPerpetuationCost(player, cost)
+---@param checkpoint? fun(phase: string, tick: integer)
+local function verifyPerpetuationCost(player, cost, checkpoint)
+    if checkpoint then
+        checkpoint('MP_RESET_BEGIN', 0)
+    end
+
     player:setMP(player:getMaxMP())
+
+    if checkpoint then
+        checkpoint('MP_RESET_END', 0)
+    end
+
     local petName = player:getPetName() or 'avatar'
     for i = 1, 5 do
         local startMP = player:getMP()
+
+        if checkpoint then
+            checkpoint('UPKEEP_TICK_BEGIN', i)
+        end
+
         xi.test.world:tick(xi.tick.EFFECT)
+
+        if checkpoint then
+            checkpoint('UPKEEP_TICK_END', i)
+        end
+
         local lostMP = startMP - player:getMP()
         assert(
             lostMP == cost,
@@ -32,6 +63,8 @@ describe('Avatar perpetuation', function()
     end)
 
     it('has normal cost without matching day or weather', function()
+        traceWeekday('NORMAL', 'BEGIN')
+
         -- Verify no gain or loss of MP without avatar
         verifyPerpetuationCost(player, 0)
         -- Verify losing MP according to avatar perpetuation
@@ -41,9 +74,13 @@ describe('Avatar perpetuation', function()
         player:despawnPet()
         player:spawnPet(xi.petId.CARBUNCLE)
         verifyPerpetuationCost(player, 9)
+
+        traceWeekday('NORMAL', 'END')
     end)
 
     it('is reduced by elemental staves', function()
+        traceWeekday('STAVES', 'BEGIN')
+
         local staves =
         {
             {
@@ -100,11 +137,27 @@ describe('Avatar perpetuation', function()
             player:spawnPet(staff.increase)
             verifyPerpetuationCost(player, (specialBaseCost[staff.increase] or 13) + 2)
         end
+
+        traceWeekday('STAVES', 'END')
     end)
 
     it('is reduced on matching days with AF2 Body', function()
+        traceWeekday('AF2_BODY', 'BEGIN')
+
+        local function checkpoint(phase, day, pet, tick)
+            if tracing then
+                local utc = os.date('!%Y-%m-%dT%H:%M:%SZ')
+                io.stdout:write(string.format('[XI_TEST_AF2] %s %s day=%d pet=%s tick=%d\n', utc, phase, day, pet, tick))
+                io.stdout:flush()
+            end
+        end
+
+        checkpoint('ADD_ITEM_BEGIN', 0, 'NONE', 0)
         player:addItem(xi.item.SUMMONERS_DOUBLET)
+        checkpoint('ADD_ITEM_END', 0, 'NONE', 0)
+        checkpoint('EQUIP_ITEM_BEGIN', 0, 'NONE', 0)
         player:equipItem(xi.item.SUMMONERS_DOUBLET)
+        checkpoint('EQUIP_ITEM_END', 0, 'NONE', 0)
         -- Test with avatar matching each day, and one that doesn't
         local cases =
         {
@@ -149,19 +202,35 @@ describe('Avatar perpetuation', function()
                 notMatching = xi.petId.GARUDA,
             },
         }
-        for _, case in ipairs(cases) do
+        for day, case in ipairs(cases) do
+            checkpoint('SET_DAY_BEGIN', day, 'NONE', 0)
             xi.test.world:setVanaDay(case.day)
+            checkpoint('SET_DAY_END', day, 'NONE', 0)
+            checkpoint('DESPAWN_BEGIN', day, 'MATCHING', 0)
             player:despawnPet()
-            -- Reduced cost with avatar matching day
+            checkpoint('DESPAWN_END', day, 'MATCHING', 0)
+
+            checkpoint('SPAWN_BEGIN', day, 'MATCHING', 0)
             player:spawnPet(case.matching)
+            checkpoint('SPAWN_END', day, 'MATCHING', 0)
             local cost = (specialBaseCost[case.matching] or 13) - 3
-            verifyPerpetuationCost(player, cost)
+            verifyPerpetuationCost(player, cost, function(phase, tick)
+                checkpoint(phase, day, 'MATCHING', tick)
+            end)
+
+            checkpoint('DESPAWN_BEGIN', day, 'OTHER', 0)
             player:despawnPet()
-            -- Regular cost with avatar not matching day
+            checkpoint('DESPAWN_END', day, 'OTHER', 0)
+            checkpoint('SPAWN_BEGIN', day, 'OTHER', 0)
             player:spawnPet(case.notMatching)
+            checkpoint('SPAWN_END', day, 'OTHER', 0)
             cost = specialBaseCost[case.notMatching] or 13
-            verifyPerpetuationCost(player, cost)
+            verifyPerpetuationCost(player, cost, function(phase, tick)
+                checkpoint(phase, day, 'OTHER', tick)
+            end)
         end
+
+        traceWeekday('AF2_BODY', 'END')
     end)
 
     it('is reduced on matching weather with AF2 Head', function()

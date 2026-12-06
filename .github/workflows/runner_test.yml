@@ -37,6 +37,16 @@ on:
         required: false
         type: boolean
         default: false
+      windows_release_diagnostic:
+        description: 'Trace one bounded Windows Release test and keep partial progress.'
+        required: false
+        type: boolean
+        default: false
+      windows_release_expected_lua_cases:
+        description: 'Expected Lua report size for the diagnostic revision.'
+        required: false
+        type: number
+        default: 0
 
 jobs:
   Runner_Test:
@@ -190,13 +200,201 @@ jobs:
         run: python ./tools/dbtool.py update
 
       - name: Run xi_test
-        if: ${{ inputs.xi_test }}
+        if: ${{ inputs.xi_test && !inputs.windows_release_diagnostic }}
         id: xi_test
         continue-on-error: true
         run: ./xi_test --keep-going --retry 5 --output tests.ctrf.json
 
+      - name: Run Windows Release SMN prefix diagnostic
+        if: ${{ inputs.windows_release_diagnostic }}
+        id: xi_test_diagnostic
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          XI_TEST_PROGRESS: '1'
+          XI_TEST_PET_SPAWN_TRACE: '1'
+          XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import time
+
+          sys.path.insert(0, str(Path('tools/ci').resolve()))
+          from windows_release_pet_stack import run_diagnostic
+
+          sha = os.environ['GITHUB_SHA']
+          ref = os.environ['GITHUB_REF']
+          checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          executable = Path('xi_test.exe').resolve(strict=True)
+          image = executable.read_bytes()
+          if (checkout != sha or sha.encode() not in image
+                  or b'[XI_TEST_PROGRESS]' not in image or b'[XI_TEST_PET_SPAWN]' not in image
+                  or b'[XI_TEST_PET_INSERT]' not in image or b'[XI_TEST_PET_MAP]' not in image):
+              raise SystemExit('The test checkout or binary does not match the diagnostic commit.')
+          report = Path('tests.ctrf.json')
+          expected = int(os.environ['XI_TEST_EXPECTED_LUA_CASES'])
+          cases = (
+              'has normal cost without matching day or weather',
+              'is reduced by elemental staves',
+              'is reduced on matching days with AF2 Body',
+          )
+          suite = 'jobs::smn::Avatar perpetuation'
+          selector = f"^{suite}::({'|'.join(cases)})$"
+          if expected != len(cases) or report.exists():
+              raise SystemExit('The expected Lua count is missing or a stale CTRF report exists.')
+
+          with Path('xi-test-windows-release.raw.log').open('wb', buffering=0) as output:
+              print(f'ref={ref} sha={sha} binary_sha256={hashlib.sha256(image).hexdigest()}', flush=True)
+              start = time.time_ns() // 1_000_000
+              try:
+                  returncode = run_diagnostic(
+                      executable,
+                      ['--file', r'perpetuation\.lua$', '--filter', selector, '--retry', '0', '--output', str(report)],
+                      output)
+              except subprocess.TimeoutExpired:
+                  output.write(b'\n[XI_TEST_LIMIT] xi_test timed out after 2 minutes.\n')
+                  raise SystemExit(124)
+              stop = time.time_ns() // 1_000_000
+
+              try:
+                  results = json.loads(report.read_text(encoding='utf-8'))['results']
+                  summary, rows = results['summary'], results['tests']
+                  counts = Counter(row['status'] for row in rows)
+                  statuses = ('passed', 'failed')
+                  complete = (
+                      type(summary['tests']) is int and summary['tests'] == expected == len(rows)
+                      and tuple(row['name'] for row in rows) == cases
+                      and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
+                      and set(counts) <= set(statuses)
+                      and all(summary[status] == counts[status] for status in statuses)
+                      and summary['skipped'] == 2
+                      and summary['pending'] == summary['other'] == summary['flaky'] == 0
+                      and start - 1000 <= summary['start'] <= summary['stop'] <= stop + 1000
+                      and (returncode != 0 or counts['failed'] == 0)
+                  )
+                  if not complete:
+                      raise ValueError('incomplete report')
+              except (OSError, ValueError, KeyError, TypeError):
+                  output.write(b'\n[XI_TEST_REPORT] Missing or incomplete Lua report.\n')
+                  raise SystemExit(returncode or 65)
+              output.write(b'\n[XI_TEST_REPORT] Complete Lua report validated.\n')
+
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as outputs:
+              print('report_valid=true', file=outputs)
+          raise SystemExit(returncode)
+          PY
+
+      - name: Preserve Windows Release progress
+        if: ${{ always() && inputs.windows_release_diagnostic }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import re
+
+          raw = Path('xi-test-windows-release.raw.log')
+          trace = Path('xi-test-windows-release-progress.log')
+          # Preserve timings and case identity without publishing fixture labels or paths.
+          mark = re.compile(r'^\[XI_TEST_PROGRESS\] (\d+) ((?:SUITE|CASE|RESET|SETUP|BODY|RESTORE|TEARDOWN|CLIENT|BEFORE)_[A-Z_]+) (.+)$')
+          af2 = re.compile(
+              r'^\[XI_TEST_AF2\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
+              r'(?:ADD_ITEM|EQUIP_ITEM|SET_DAY|DESPAWN|SPAWN|'
+              r'MP_RESET|UPKEEP_TICK)_(?:BEGIN|END) day=(?:[0-7]|8) '
+              r'pet=(?:NONE|MATCHING|OTHER) tick=[0-5]$'
+          )
+          weekday = re.compile(
+              r'^\[XI_TEST_SMN_WEEKDAY\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
+              r'(?:NORMAL|STAVES|AF2_BODY) (?:BEGIN|END) weekday=[0-7]$'
+          )
+          pet_spawn = re.compile(
+              r'^\[XI_TEST_PET_SPAWN\] [0-9]{13} '
+              r'(?:LOAD|ALLOC|AVATAR_STATS|AVATAR_LUA|CONFRONTATION|INSERT|'
+              r'ENTITY_SPAWN|SETUP|SETUP_ABILITIES|SETUP_LATENTS)_(?:BEGIN|END) '
+              r'avatar=(?:IFRIT|GARUDA)$'
+          )
+          pet_insert = re.compile(
+              r'^\[XI_TEST_PET_INSERT\] [0-9]{13} '
+              r'(?:ID_ROUTE|ID_SEARCH|ID_SET|ID_FALLBACK_LOG|ID_BAD_INDEX_LOG|'
+              r'ZONE_LIST|GRID|VIEWERS|SPAWN_LIST|SPAWN_PACKET)_(?:BEGIN|END) '
+              r'avatar=(?:IFRIT|GARUDA)$'
+          )
+          pet_map = re.compile(
+              r'^\[XI_TEST_PET_MAP\] (?:INSERT|ERASE)_(?:BEGIN|END) '
+              r'key=([0-9]{1,5}) size=([0-9]{1,4}) buckets=([0-9]{1,5})$'
+          )
+          cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
+          fixed = {
+              '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
+              '[XI_TEST_REPORT] Missing or incomplete Lua report.',
+              '[XI_TEST_REPORT] Complete Lua report validated.',
+          }
+          stack_log = Path('xi-test-windows-release-stack.log')
+          stack_line = re.compile(
+              r'^\[XI_TEST_STACK\] (?:DEBUGGER_UNAVAILABLE|MARKER_NOT_SAMPLED|PROBE_TIMEOUT|PROBE_FAILED|'
+              r'NO_USABLE_STACK|PROBE_CAPTURED|SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,6}|'
+              r'RIP sample=[12] slot=[0-9]{1,2} location=(?:unmapped|[A-Za-z0-9_.-]{1,64}\+0x[a-f0-9]{1,16})|'
+              r'FRAME sample=[12] thread=[0-9]{1,3} index=[0-9a-f]{2} '
+              r'location=[A-Za-z0-9_.-]{1,64}[!+][A-Za-z0-9_+?$@.:-]{1,160})$'
+          )
+          pet_spawn_count = 0
+          pet_insert_count = 0
+          pet_map_count = 0
+          with trace.open('w', encoding='utf-8') as evidence:
+              print('ref={} sha={} attempt={}'.format(
+                  os.environ['GITHUB_REF'], os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ATTEMPT']), file=evidence)
+              if raw.exists():
+                  with raw.open(encoding='utf-8', errors='replace') as output:
+                      for line in output:
+                          message = line.rstrip('\r\n')
+                          if match := mark.fullmatch(message):
+                              timestamp, phase, label = match.groups()
+                              identity = hashlib.sha256(label.encode()).hexdigest()
+                              print(f'[XI_TEST_PROGRESS] {timestamp} {phase} label_sha256={identity}', file=evidence)
+                          elif af2.fullmatch(message) or weekday.fullmatch(message):
+                              print(message, file=evidence)
+                          elif pet_spawn_count < 512 and pet_spawn.fullmatch(message):
+                              print(message, file=evidence)
+                              pet_spawn_count += 1
+                          elif pet_insert_count < 512 and pet_insert.fullmatch(message):
+                              print(message, file=evidence)
+                              pet_insert_count += 1
+                          elif (pet_map_count < 160 and (match := pet_map.fullmatch(message))
+                                and int(match[1]) <= 65535 and int(match[2]) <= 1024
+                                and int(match[3]) <= 16384):
+                              print(message, file=evidence)
+                              pet_map_count += 1
+                          elif summary := cpp.search(message):
+                              print(summary.group(), file=evidence)
+                          elif message in fixed:
+                              print(message, file=evidence)
+              if stack_log.is_file() and stack_log.stat().st_size <= 100_000:
+                  with stack_log.open(encoding='ascii', errors='replace') as stack:
+                      for index, line in enumerate(stack):
+                          if index == 400:
+                              break
+                          if stack_line.fullmatch(message := line.rstrip('\r\n')):
+                              print(message, file=evidence)
+          PY
+          tail -40 xi-test-windows-release-progress.log
+
+      - name: Upload Windows Release progress
+        if: ${{ always() && inputs.windows_release_diagnostic }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-release-progress-${{ github.sha }}
+          path: xi-test-windows-release-progress.log
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish Test Report
-        if: ${{ !cancelled() && inputs.xi_test }}
+        if: ${{ !cancelled() && inputs.xi_test && (!inputs.windows_release_diagnostic || steps.xi_test_diagnostic.outputs.report_valid == 'true') }}
         uses: ctrf-io/github-test-reporter@dbb08957b5b2af918b39136ab2c5532002c7649b # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -207,7 +405,7 @@ jobs:
           pull-request: false
           # workflow_run can report a different context SHA. Retain workflow
           # failures without adding a duplicate check to another commit.
-          status-check: ${{ github.event_name != 'pull_request' && github.event_name != 'workflow_run' }}
+          status-check: ${{ !inputs.windows_release_diagnostic && github.event_name != 'pull_request' && github.event_name != 'workflow_run' }}
           status-check-name: 'xi_test (${{ inputs.runner }}, ${{ inputs.build_type }})'
           annotate: true
           upload-artifact: true
@@ -290,7 +488,7 @@ jobs:
           echo "</details>" >> $GITHUB_STEP_SUMMARY
 
       - name: Fail Workflow if Checks Failed
-        if: ${{ steps.xi_test.outcome == 'failure' || steps.startup_checks.outcome == 'failure' }}
+        if: ${{ steps.xi_test.outcome == 'failure' || steps.xi_test_diagnostic.outcome == 'failure' || steps.startup_checks.outcome == 'failure' }}
         run: |
-          echo "Startup checks failed. See summary for details."
+          echo "Native test or startup checks failed. See summary for details."
           exit 1

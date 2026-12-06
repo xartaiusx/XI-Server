@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      windows_release_diagnostic:
+        description: 'Run one Windows Release build and instrumented test on this ref.'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -12,6 +17,7 @@ concurrency:
 
 jobs:
   Clang_Tidy:
+    if: ${{ !inputs.windows_release_diagnostic }}
     name: Clang Tidy
     uses: ./.github/workflows/runner_build.yml
     with:
@@ -26,6 +32,7 @@ jobs:
       clang_tidy: true
 
   Runner_Build:
+    if: ${{ !inputs.windows_release_diagnostic }}
     name: ${{ matrix.build_modules && 'Modules Build' || (matrix.save_cache && 'Cache Build' || 'Build') }}
     strategy:
       fail-fast: false
@@ -96,6 +103,7 @@ jobs:
       clang_tidy: ${{ matrix.clang_tidy }}
 
   Docker_Build:
+    if: ${{ !inputs.windows_release_diagnostic }}
     name: ${{ matrix.save_cache && 'Cache Build' || 'Build' }}
     strategy:
       fail-fast: false
@@ -139,3 +147,33 @@ jobs:
       tracy: ${{ matrix.tracy }}
       upload_artifact: true
       publish: ${{ matrix.publish }}
+
+  Windows_Release_Diagnostic_Build:
+    name: Build Windows Release diagnostic
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_release_diagnostic }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/runner_build.yml
+    with:
+      runner: windows-2025
+      compiler: msvc
+      build_type: Release
+      upload_artifact: true
+
+  Windows_Release_Diagnostic_Test:
+    name: Test Windows Release diagnostic
+    needs: Windows_Release_Diagnostic_Build
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    uses: ./.github/workflows/runner_test.yml
+    with:
+      runner: windows-2025
+      build_type: Release
+      same_run_artifact: true
+      multi_process: true
+      windows_release_diagnostic: true
+      windows_release_expected_lua_cases: 3

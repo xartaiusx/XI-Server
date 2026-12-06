@@ -57,10 +57,47 @@
 #include "packets/s2c/0x0ac_command_data.h"
 #include "zone.h"
 
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
+
 std::vector<Pet_t*> g_PPetList;
 
 namespace petutils
 {
+
+namespace
+{
+
+void TracePetSpawn(uint32 petId, std::string_view phase)
+{
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_PET_SPAWN_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled || (petId != PETID_IFRIT && petId != PETID_GARUDA))
+    {
+        return;
+    }
+
+    static std::atomic_uint32_t markerCount{ 0 };
+    if (markerCount.fetch_add(1, std::memory_order_relaxed) >= 512)
+    {
+        return;
+    }
+
+    const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    std::cout << "[XI_TEST_PET_SPAWN] " << timestamp << ' ' << phase
+              << " avatar=" << (petId == PETID_IFRIT ? "IFRIT" : "GARUDA") << '\n'
+              << std::flush;
+}
+
+} // namespace
 
 void LoadPetList()
 {
@@ -912,7 +949,9 @@ void CalculateAvatarStats(CBattleEntity* PMaster, CPetEntity* PPet)
         }
     }
 
+    TracePetSpawn(PPet->petID(), "AVATAR_LUA_BEGIN");
     luautils::callGlobal<void>("xi.pets.avatar.onPetStatCalculate", PMaster, PPet);
+    TracePetSpawn(PPet->petID(), "AVATAR_LUA_END");
 
     if (auto* PChar = dynamic_cast<CCharEntity*>(PMaster))
     {
@@ -1226,13 +1265,16 @@ void SetupPetWithMaster(CBattleEntity* PMaster, CPetEntity* PPet)
 
     if (auto* PMasterChar = dynamic_cast<CCharEntity*>(PMaster))
     {
+        TracePetSpawn(PPet->petID(), "SETUP_ABILITIES_BEGIN");
         charutils::BuildingCharAbilityTable(PMasterChar);
         charutils::BuildingCharPetAbilityTable(PMasterChar, PPet, PPet->petID());
 
         PMasterChar->pushPacket<CCharStatusPacket>(PMasterChar);
         PMasterChar->pushPacket<CPetSyncPacket>(PMasterChar);
+        TracePetSpawn(PPet->petID(), "SETUP_ABILITIES_END");
 
         // check latents affected by pets
+        TracePetSpawn(PPet->petID(), "SETUP_LATENTS_BEGIN");
         PMasterChar->PLatentEffectContainer->CheckLatentsPetType();
 
         // clang-format off
@@ -1244,6 +1286,7 @@ void SetupPetWithMaster(CBattleEntity* PMaster, CPetEntity* PPet)
                 }
             });
         // clang-format on
+        TracePetSpawn(PPet->petID(), "SETUP_LATENTS_END");
     }
 
     if (PMaster->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Debilitation))
@@ -1268,13 +1311,17 @@ void SpawnPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone)
         return;
     }
 
+    TracePetSpawn(PetID, "LOAD_BEGIN");
     LoadPet(PMaster, PetID, spawningFromZone);
+    TracePetSpawn(PetID, "LOAD_END");
 
     CPetEntity* PPet = dynamic_cast<CPetEntity*>(PMaster->PPet);
     if (PPet)
     {
         PPet->allegiance = PMaster->allegiance;
+        TracePetSpawn(PetID, "CONFRONTATION_BEGIN");
         PMaster->StatusEffectContainer->CopyConfrontationEffect(PPet);
+        TracePetSpawn(PetID, "CONFRONTATION_END");
 
         PPet->PMaster = PMaster;
         PPet->setBattleID(PMaster->getBattleID());
@@ -1294,12 +1341,18 @@ void SpawnPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone)
             PPet->spawnAnimation = xi::SpawnAnimation::Normal; // Don't play special spawn animation on zone in
         }
 
+        TracePetSpawn(PetID, "INSERT_BEGIN");
         PMaster->loc.zone->InsertPET(PPet);
+        TracePetSpawn(PetID, "INSERT_END");
 
+        TracePetSpawn(PetID, "ENTITY_SPAWN_BEGIN");
         PPet->Spawn();
+        TracePetSpawn(PetID, "ENTITY_SPAWN_END");
         if (dynamic_cast<const CCharEntity*>(PMaster) != nullptr)
         {
+            TracePetSpawn(PetID, "SETUP_BEGIN");
             SetupPetWithMaster(PMaster, PPet);
+            TracePetSpawn(PetID, "SETUP_END");
         }
 
         // apply stats from previous zone if this pet is being transferred
@@ -1898,8 +1951,10 @@ void LoadPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone)
     }
     else
     {
+        TracePetSpawn(PetID, "ALLOC_BEGIN");
         PPet = new CPetEntity(petType, PPetData->PetID);
         PPet->saveModifiers();
+        TracePetSpawn(PetID, "ALLOC_END");
     }
 
     PPet->loc = PMaster->loc;
@@ -1978,7 +2033,9 @@ void LoadPet(CBattleEntity* PMaster, uint32 PetID, bool spawningFromZone)
 
     if (PPet->getPetType() == PET_TYPE::AVATAR)
     {
+        TracePetSpawn(PetID, "AVATAR_STATS_BEGIN");
         CalculateAvatarStats(PMaster, PPet);
+        TracePetSpawn(PetID, "AVATAR_STATS_END");
     }
     else if (PPet->getPetType() == PET_TYPE::JUG_PET)
     {
