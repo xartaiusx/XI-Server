@@ -218,6 +218,7 @@ jobs:
         env:
           XI_TEST_PROGRESS: '1'
           XI_TEST_FULL_TRACE: ${{ inputs.windows_release_full_trace }}
+          XI_TEST_TRUST_MAP_TRACE: ${{ inputs.windows_release_full_trace && '1' || '0' }}
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
           python - <<'PY'
@@ -250,6 +251,8 @@ jobs:
           )
           suite = 'modules::Module: Trust evidence lanes'
           full_trace = os.environ['XI_TEST_FULL_TRACE'] == 'true'
+          if full_trace and b'[XI_TEST_TRUST_MAP]' not in image:
+              raise SystemExit('The full Release binary does not have the Trust map markers.')
           if expected < len(cases) or (not full_trace and expected != len(cases)) or report.exists():
               raise SystemExit('The expected Lua count is missing or a stale CTRF report exists.')
           if full_trace:
@@ -359,6 +362,9 @@ jobs:
               r'^\[XI_TEST_PET_MAP\] (?:INSERT|ERASE)_(?:BEGIN|END) '
               r'key=([0-9]{1,5}) size=([0-9]{1,4}) buckets=([0-9]{1,5})$'
           )
+          trust_map = re.compile(
+              r'^\[XI_TEST_TRUST_MAP\] (?:ZONE_INSERT|GRID|VIEWER_INSERT)_(?:BEGIN|END) key=([0-9]{1,5})$'
+          )
           cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
           fixed = {
               '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
@@ -381,6 +387,7 @@ jobs:
           pet_map_count = 0
           full_trace = '${{ inputs.windows_release_full_trace }}' == 'true'
           recent_progress = deque(maxlen=256)
+          recent_trust_map = deque(maxlen=96)
           with trace.open('w', encoding='utf-8') as evidence:
               print('ref={} sha={} attempt={}'.format(
                   os.environ['GITHUB_REF'], os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ATTEMPT']), file=evidence)
@@ -409,11 +416,15 @@ jobs:
                                 and int(match[3]) <= 16384):
                               print(message, file=evidence)
                               pet_map_count += 1
+                          elif (match := trust_map.fullmatch(message)) and 1792 <= int(match[1]) <= 2303:
+                              recent_trust_map.append(message)
                           elif summary := cpp.search(message):
                               print(summary.group(), file=evidence)
                           elif message in fixed:
                               print(message, file=evidence)
               for marker in recent_progress:
+                  print(marker, file=evidence)
+              for marker in recent_trust_map:
                   print(marker, file=evidence)
               if stack_log.is_file() and stack_log.stat().st_size <= 100_000:
                   with stack_log.open(encoding='ascii', errors='replace') as stack:

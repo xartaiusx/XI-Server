@@ -158,6 +158,33 @@ void TracePetMap(bool testServer, xi::ZoneId zone, const auto& pets, uint16 targ
               << std::flush;
 }
 
+void TraceTrustMap(bool testServer, xi::ZoneId zone, uint16 targetIndex, std::string_view phase)
+{
+    if (!testServer || zone != xi::ZoneId::WestRonfaure)
+    {
+        return;
+    }
+
+    static const bool enabled = []
+    {
+        const auto* value = std::getenv("XI_TEST_TRUST_MAP_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    if (!enabled)
+    {
+        return;
+    }
+
+    static std::atomic_uint32_t markerCount{ 0 };
+    if (markerCount.fetch_add(1, std::memory_order_relaxed) >= 1024)
+    {
+        return;
+    }
+
+    std::cout << "[XI_TEST_TRUST_MAP] " << phase << " key=" << targetIndex << '\n'
+              << std::flush;
+}
+
 inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
 {
     const float verticalDistance = target->loc.p.y - source->loc.p.y - VERTICAL_RENDER_DISTANCE_OFFSET;
@@ -238,7 +265,16 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
 
     // File the newly-inserted entity into the event-driven grid so later proximity queries see it.
     TracePetInsert(config_.isTestServer, PEntity, "GRID_BEGIN");
+    const bool isTrust = PEntity->objtype == TYPE_TRUST;
+    if (isTrust)
+    {
+        TraceTrustMap(config_.isTestServer, m_zone->GetID(), PEntity->targid, "GRID_BEGIN");
+    }
     spatialGrid_.update(PEntity);
+    if (isTrust)
+    {
+        TraceTrustMap(config_.isTestServer, m_zone->GetID(), PEntity->targid, "GRID_END");
+    }
     TracePetInsert(config_.isTestServer, PEntity, "GRID_END");
 
     TracePetInsert(config_.isTestServer, PEntity, "VIEWERS_BEGIN");
@@ -293,7 +329,9 @@ void CZoneEntities::TryAddToNearbySpawnLists(CBaseEntity* PEntity)
                     }
                     case TYPE_TRUST:
                     {
+                        TraceTrustMap(config_.isTestServer, m_zone->GetID(), PEntity->targid, "VIEWER_INSERT_BEGIN");
                         PCurrentChar->SpawnTRUSTList[PEntity->id] = PEntity;
+                        TraceTrustMap(config_.isTestServer, m_zone->GetID(), PEntity->targid, "VIEWER_INSERT_END");
                         PCurrentChar->updateEntityPacket(PEntity, ENTITY_SPAWN, UPDATE_ALL_MOB);
                         break;
                     }
@@ -435,7 +473,9 @@ void CZoneEntities::InsertTRUST(CBaseEntity* PTrust)
         m_zone->GetZoneEntities()->AssignDynamicTargIDandLongID(PTrust);
     }
 
+    TraceTrustMap(config_.isTestServer, m_zone->GetID(), PTrust->targid, "ZONE_INSERT_BEGIN");
     m_trustList[PTrust->targid] = PTrust;
+    TraceTrustMap(config_.isTestServer, m_zone->GetID(), PTrust->targid, "ZONE_INSERT_END");
 
     TryAddToNearbySpawnLists(PTrust);
 
