@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory, TemporaryFile
 import time
 
 LOG_NAME = "xi-test-windows-release-stack.log"
@@ -14,19 +14,32 @@ GARUDA_LIST = re.compile(
 )
 BEGIN = "XI_TEST_STACK_BEGIN"
 END = "XI_TEST_STACK_END"
-DEBUG_COMMANDS = f".echo {BEGIN}; lm; ~*e r rip; ~* kn 0n12; .echo {END}; qd"
+# CDB's ~e consumes the remainder of its line, including semicolons.
+# Keep the per-thread command separate from the end marker and detach.
+DEBUG_COMMANDS = "\n".join(
+    (
+        f".echo {BEGIN}",
+        "lmo m xi_test",
+        r'~*e .printf "XI_TEST_CDB_RIP pid=%I64x tid=%I64x pc=%I64x\n", @$tpid, @$tid, @rip; kn 0n12',
+        f".echo {END}",
+        "qd",
+        "",
+    )
+)
 PROBE_SECONDS = 7
 MAX_CAPTURE = 131072
 ADDRESS = r"[a-fA-F0-9]{1,8}(?:" + chr(96) + r"[a-fA-F0-9]{8})?|[a-fA-F0-9]{9,16}"
-MODULE = r"[A-Za-z0-9_.-]{1,64}"
-SYMBOL = MODULE + r"(?:[!+][A-Za-z0-9_+?$@.:-]{1,160})"
-RIP = re.compile(rf"rip=({ADDRESS})")
-MODULE_RANGE = re.compile(rf"({ADDRESS})[ \t]+({ADDRESS})[ \t]+({MODULE})(?:[ \t]+.*)?")
-STACK_FRAME = re.compile(
-    rf"([0-9a-fA-F]{{2}})[ \t]+(?:{ADDRESS})[ \t]+(?:{ADDRESS})[ \t]+({SYMBOL})(?:[ \t]+.*)?"
+PROMPT = re.compile(r"^\d{1,3}:\d{1,3}>[ \t]*")
+RIP = re.compile(
+    r"XI_TEST_CDB_RIP pid=([a-fA-F0-9]{1,8}) tid=([a-fA-F0-9]{1,8}) "
+    r"pc=([a-fA-F0-9]{1,16})"
 )
-STACK_THREAD = re.compile(
-    r"[. ]*\s*(\d{1,3})\s+Id:\s*[0-9a-fA-F]+\.[0-9a-fA-F]+(?:\s+.*)?"
+IMAGE_RANGE = re.compile(
+    rf"({ADDRESS})[ \t]+({ADDRESS})[ \t]+xi_test(?:\.exe)?(?:[ \t]+.*)?",
+    re.IGNORECASE,
+)
+STACK_FRAME = re.compile(
+    rf"([a-fA-F0-9]{{2}})[ \t]+(?:{ADDRESS})[ \t]+({ADDRESS})(?:[ \t]+.*)?"
 )
 
 
@@ -57,37 +70,62 @@ def address(text):
     return int(text.replace(chr(96), ""), 16)
 
 
-def stack_records(raw_text):
-    lines = raw_text.splitlines()
-    try:
-        captured = lines[lines.index(BEGIN) + 1 : lines.index(END)]
-    except ValueError:
-        return [], []
+def stack_records(raw_text, child_pid):
+    lines = [PROMPT.sub("", raw.strip(), count=1) for raw in raw_text.splitlines()]
+    if lines.count(BEGIN) != 1 or lines.count(END) != 1:
+        return {}, [], "MISSING_DELIMITERS"
+    begin, end = lines.index(BEGIN), lines.index(END)
+    if begin >= end:
+        return {}, [], "MISSING_DELIMITERS"
+    captured = lines[begin + 1 : end]
 
-    modules, ips, frames = [], [], []
-    thread = 0
-    for raw_line in captured:
-        line = raw_line.strip()
-        if match := STACK_THREAD.fullmatch(line):
-            thread = int(match[1])
-        elif match := MODULE_RANGE.fullmatch(line):
-            start, end = address(match[1]), address(match[2])
-            if start < end and len(modules) < 128:
-                modules.append((start, end, match[3]))
-        elif (match := RIP.fullmatch(line)) and len(ips) < 64:
-            ip = address(match[1])
-            mapped = next(
-                (
-                    f"{name}+0x{ip - start:x}"
-                    for start, end, name in modules
-                    if start <= ip < end
-                ),
-                "unmapped",
-            )
-            ips.append(mapped)
-        elif (match := STACK_FRAME.fullmatch(line)) and len(frames) < 128:
-            frames.append((thread, match[1].lower(), match[2]))
-    return ips, frames
+    ranges = set()
+    for line in captured:
+        if match := IMAGE_RANGE.fullmatch(line):
+            start, stop = address(match[1]), address(match[2])
+            if 0 < start < stop and stop - start < 0x40000000:
+                ranges.add((start, stop))
+    if not ranges:
+        return {}, [], "MISSING_IMAGE_RANGE"
+    if len(ranges) != 1:
+        return {}, [], "AMBIGUOUS_IMAGE_RANGE"
+    image_start, image_end = ranges.pop()
+
+    threads = {}
+    frames = []
+    thread = None
+    for line in captured:
+        if line.startswith("XI_TEST_CDB_RIP"):
+            match = RIP.fullmatch(line)
+            if not match:
+                return {}, [], "INVALID_RIP_TAGS"
+            pid, tid, pc = (address(field) for field in match.groups())
+            if pid != child_pid:
+                return {}, [], "PID_MISMATCH"
+            if tid == 0 or pc == 0 or (tid in threads and threads[tid] != pc):
+                return {}, [], "INVALID_RIP_TAGS"
+            if len(threads) >= 64 and tid not in threads:
+                return {}, [], "INVALID_RIP_TAGS"
+            threads[tid] = pc
+            thread = tid
+        elif thread is not None and (match := STACK_FRAME.fullmatch(line)):
+            index, ret = int(match[1], 16), address(match[2])
+            if index < 12 and image_start <= ret < image_end and len(frames) < 128:
+                frames.append((thread, index, ret - image_start))
+
+    if not threads:
+        return {}, [], "MISSING_RIP_TAGS"
+    ips = {
+        tid: pc - image_start
+        for tid, pc in threads.items()
+        if image_start <= pc < image_end
+    }
+
+    if not ips:
+        return ips, frames, "NO_XI_TEST_RIP"
+    if not frames:
+        return ips, frames, "NO_VALIDATED_FRAMES"
+    return ips, frames, "RIP_AND_FRAMES"
 
 
 def sample_stack(debugger, child, executable, sample, elapsed, evidence, remaining):
@@ -107,17 +145,17 @@ def sample_stack(debugger, child, executable, sample, elapsed, evidence, remaini
         "-netsyms:no",
         "-pv",
         "-pd",
-        "-p",
-        str(child.pid),
         "-y",
         str(executable.parent),
-        "-c",
-        DEBUG_COMMANDS,
     ]
-    with TemporaryFile() as transcript:
+    with TemporaryDirectory(
+        prefix="xi-test-cdb-"
+    ) as directory, TemporaryFile() as transcript:
+        commands = Path(directory) / "capture.txt"
         try:
+            commands.write_text(DEBUG_COMMANDS, encoding="ascii", newline="\r\n")
             result = subprocess.run(
-                argv,
+                [*argv, "-cf", str(commands), "-p", str(child.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=transcript,
                 stderr=subprocess.STDOUT,
@@ -141,23 +179,25 @@ def sample_stack(debugger, child, executable, sample, elapsed, evidence, remaini
         print("[XI_TEST_STACK] PROBE_FAILED", file=evidence)
         return False
 
-    ips, frames = stack_records(raw.decode("utf-8", errors="replace"))
-    if not ips or all(ip == "unmapped" for ip in ips) or not frames:
-        print("[XI_TEST_STACK] NO_USABLE_STACK", file=evidence)
-        return False
-
-    for slot, ip in enumerate(ips):
+    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    ips, frames, reason = stack_records(
+        raw.decode(encoding, errors="replace"), child.pid
+    )
+    for thread, offset in sorted(ips.items()):
         print(
-            f"[XI_TEST_STACK] RIP sample={sample} slot={slot} location={ip}",
+            f"[XI_TEST_STACK] RIP sample={sample} thread={thread:x} location=xi_test+0x{offset:x}",
             file=evidence,
         )
-    for thread, frame, location in frames:
+    for thread, frame, offset in frames:
         print(
-            f"[XI_TEST_STACK] FRAME sample={sample} thread={thread} index={frame} location={location}",
+            f"[XI_TEST_STACK] FRAME sample={sample} thread={thread:x} index={frame:02x} return=xi_test+0x{offset:x}",
             file=evidence,
         )
-    print("[XI_TEST_STACK] PROBE_CAPTURED", file=evidence)
-    return True
+    print(
+        f"[XI_TEST_STACK] RESULT sample={sample} status={reason} ips={len(ips)} frames={len(frames)}",
+        file=evidence,
+    )
+    return bool(ips)
 
 
 def run_diagnostic(executable, arguments, output):

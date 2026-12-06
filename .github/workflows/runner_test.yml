@@ -338,10 +338,12 @@ jobs:
           stack_log = Path('xi-test-windows-release-stack.log')
           stack_line = re.compile(
               r'^\[XI_TEST_STACK\] (?:DEBUGGER_UNAVAILABLE|MARKER_NOT_SAMPLED|PROBE_TIMEOUT|PROBE_FAILED|'
-              r'NO_USABLE_STACK|PROBE_CAPTURED|SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,6}|'
-              r'RIP sample=[12] slot=[0-9]{1,2} location=(?:unmapped|[A-Za-z0-9_.-]{1,64}\+0x[a-f0-9]{1,16})|'
-              r'FRAME sample=[12] thread=[0-9]{1,3} index=[0-9a-f]{2} '
-              r'location=[A-Za-z0-9_.-]{1,64}[!+][A-Za-z0-9_+?$@.:-]{1,160})$'
+              r'SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,6}|'
+              r'RIP sample=[12] thread=[a-f0-9]{1,8} location=xi_test\+0x[a-f0-9]{1,8}|'
+              r'FRAME sample=[12] thread=[a-f0-9]{1,8} index=[0-9a-f]{2} return=xi_test\+0x[a-f0-9]{1,8}|'
+              r'RESULT sample=[12] status=(?:MISSING_DELIMITERS|MISSING_IMAGE_RANGE|AMBIGUOUS_IMAGE_RANGE|'
+              r'MISSING_RIP_TAGS|INVALID_RIP_TAGS|PID_MISMATCH|NO_XI_TEST_RIP|NO_VALIDATED_FRAMES|RIP_AND_FRAMES)'
+              r' ips=[0-9]{1,2} frames=[0-9]{1,3})$'
           )
           pet_spawn_count = 0
           pet_insert_count = 0
