@@ -337,13 +337,13 @@ jobs:
           }
           stack_log = Path('xi-test-windows-release-stack.log')
           stack_line = re.compile(
-              r'^\[XI_TEST_STACK\] (?:DEBUGGER_UNAVAILABLE|MARKER_NOT_SAMPLED|PROBE_TIMEOUT|PROBE_FAILED|'
+              r'^\[XI_TEST_STACK\] (?:SAMPLER_UNAVAILABLE|MARKER_NOT_SAMPLED|PROBE_FAILED|'
               r'SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,6}|'
               r'RIP sample=[12] thread=[a-f0-9]{1,8} location=xi_test\+0x[a-f0-9]{1,8}|'
-              r'FRAME sample=[12] thread=[a-f0-9]{1,8} index=[0-9a-f]{2} return=xi_test\+0x[a-f0-9]{1,8}|'
-              r'RESULT sample=[12] status=(?:MISSING_DELIMITERS|MISSING_IMAGE_RANGE|AMBIGUOUS_IMAGE_RANGE|'
-              r'MISSING_RIP_TAGS|INVALID_RIP_TAGS|PID_MISMATCH|NO_XI_TEST_RIP|NO_VALIDATED_FRAMES|RIP_AND_FRAMES)'
-              r' ips=[0-9]{1,2} frames=[0-9]{1,3})$'
+              r'RESULT sample=[12] status=(?:CHILD_NOT_OWNED|SAMPLE_BUDGET|PROCESS_OPEN_FAILED|'
+              r'CHILD_IMAGE_MISMATCH|CHILD_NOT_NATIVE_AMD64|IMAGE_SNAPSHOT_FAILED|IMAGE_SCAN_LIMIT|MISSING_IMAGE_RANGE|'
+              r'CONTEXT_SETUP_FAILED|RESUME_FAILED|THREAD_SNAPSHOT_FAILED|THREAD_SCAN_LIMIT|RIP_CAPTURED|'
+              r'NO_XI_TEST_RIP|NO_OWNED_THREADS|NO_CHILD_CONTEXT|PROBE_FAILED) ips=[0-9]{1,2} contexts=[0-9]{1,2})$'
           )
           pet_spawn_count = 0
           pet_insert_count = 0
