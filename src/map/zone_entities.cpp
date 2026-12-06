@@ -191,6 +191,16 @@ inline bool isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target)
     return std::abs(verticalDistance) <= ENTITY_VERTICAL_RENDER_DISTANCE;
 }
 
+bool isTrustVisible(CCharEntity* viewer, CTrustEntity* trust)
+{
+    // The Raise wait retires the dissolved view while preserving the native corpse.
+    const bool recoveryWait = trust->IsRetainedCorpse() && trust->HasPendingRaise() && trust->health.hp == 0;
+    return !recoveryWait &&
+           (trust->status == xi::Status::Normal || trust->status == xi::Status::Update) &&
+           isWithinVerticalDistance(viewer, trust) &&
+           isWithinDistance(viewer->loc.p, trust->loc.p, ENTITY_RENDER_DISTANCE);
+}
+
 } // namespace
 
 typedef std::pair<float, CCharEntity*> CharScorePair;
@@ -1182,15 +1192,30 @@ void CZoneEntities::SpawnTRUSTs(CCharEntity* PChar)
         UPDATE_ALL_MOB,
         /*Fn: visible*/ [&](CBaseEntity* entity)
         {
-            const auto* trust = static_cast<const CTrustEntity*>(entity);
-            // A completed recovery offer owns the native wait. Retain the
-            // server corpse/slot while retiring only its dissolved client view.
-            const bool recoveryWait = trust->IsRetainedCorpse() && trust->HasPendingRaise() && trust->health.hp == 0;
-            return !recoveryWait &&
-                   (entity->status == xi::Status::Normal || entity->status == xi::Status::Update) &&
-                   isWithinVerticalDistance(PChar, entity) &&
-                   isWithinDistance(PChar->loc.p, entity->loc.p, ENTITY_RENDER_DISTANCE);
+            return isTrustVisible(PChar, static_cast<CTrustEntity*>(entity));
         });
+}
+
+void CZoneEntities::SyncTrustVisibility(CCharEntity* viewer, CTrustEntity* trust)
+{
+    TracyZoneScoped;
+
+    // An individual recovery transition only changes this Trust's client view.
+    auto&      views = viewer->SpawnTRUSTList;
+    const auto view  = views.find(trust->id);
+    if (isTrustVisible(viewer, trust))
+    {
+        if (view == views.end() || view->second != trust)
+        {
+            views.insert_or_assign(trust->id, trust);
+            viewer->updateEntityPacket(trust, ENTITY_SPAWN, UPDATE_ALL_MOB);
+        }
+    }
+    else if (view != views.end())
+    {
+        views.erase(view);
+        viewer->updateEntityPacket(trust, ENTITY_DESPAWN, UPDATE_NONE);
+    }
 }
 
 float getSignificanceScore(CCharEntity* originChar, CCharEntity* targetChar)
