@@ -187,6 +187,27 @@ jobs:
       windows_release_raise_diagnostic: ${{ inputs.windows_release_raise_diagnostic }}
       windows_release_expected_lua_cases: ${{ inputs.windows_release_raise_diagnostic && 3 || 2 }}
 
+  Windows_Release_Raise_II_Control:
+    name: Test isolated Raise II on Windows Release
+    if: ${{ inputs.windows_release_raise_diagnostic }}
+    needs: Windows_Release_Diagnostic_Build
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    uses: ./.github/workflows/runner_test.yml
+    with:
+      runner: windows-2025
+      build_type: Release
+      same_run_artifact: true
+      multi_process: true
+      windows_release_diagnostic: true
+      windows_release_raise_diagnostic: true
+      windows_release_raise_ii_control: true
+      windows_release_expected_lua_cases: 1
+
   Windows_Release_Regression_Test:
     if: ${{ inputs.windows_release_follow_full }}
     name: Test full Windows Release after focused regression
@@ -209,4 +230,4 @@ jobs:
       startup_checks: true
       windows_release_full_trace: true
       windows_release_raise_diagnostic: ${{ inputs.windows_release_raise_diagnostic }}
-      windows_release_expected_lua_cases: 1809
+      windows_release_expected_lua_cases: 1810

@@ -52,6 +52,11 @@ on:
         required: false
         type: boolean
         default: false
+      windows_release_raise_ii_control:
+        description: 'Select only the level-56 control on a fresh map and test database.'
+        required: false
+        type: boolean
+        default: false
       windows_release_expected_lua_cases:
         description: 'Expected Lua report size for the diagnostic revision.'
         required: false
@@ -225,6 +230,7 @@ jobs:
           XI_TEST_FULL_TRACE: ${{ inputs.windows_release_full_trace }}
           XI_TEST_RAISE_TRACE: ${{ inputs.windows_release_raise_diagnostic && '1' || '0' }}
           XI_TEST_TRUST_MAP_TRACE: ${{ inputs.windows_release_full_trace && '1' || '0' }}
+          XI_TEST_RAISE_II_CONTROL: ${{ inputs.windows_release_raise_ii_control }}
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
           python - <<'PY'
@@ -233,6 +239,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import re
           import subprocess
           import sys
           import time
@@ -264,7 +271,10 @@ jobs:
                   'uses canonical WHM Raise level thresholds for both ordinary baseline healers',
               )
               suite = 'systems::trusts::Ordinary default WHM recovery'
-              file_selector, expected_skips = r'default_healer_raise\.lua$', 11
+              file_selector, expected_skips = r'default_healer_raise\.lua$', 12
+              if os.environ['XI_TEST_RAISE_II_CONTROL'] == 'true':
+                  cases = ('lets a single fresh level 56 Cherukiki naturally cast Raise II',)
+                  expected_skips = 14
           full_trace = os.environ['XI_TEST_FULL_TRACE'] == 'true'
           if full_trace and b'[XI_TEST_TRUST_MAP]' not in image:
               raise SystemExit('The full Release binary does not have the Trust map markers.')
@@ -276,7 +286,7 @@ jobs:
               timeout = FULL_TRACE_SECONDS
           else:
               selector = f"^{suite}::({'|'.join(cases)})$"
-              arguments = ['--file', file_selector, '--filter', selector, '--retry', '0']
+              arguments = ['--file', file_selector, '--filter', selector, '--keep-going', '--retry', '0']
               watched_labels = ()
               timeout = 120
           arguments += ['--output', str(report)]
@@ -300,7 +310,8 @@ jobs:
               try:
                   if report.stat().st_size > 32 * 1024 * 1024:
                       raise ValueError('oversized Lua report')
-                  results = json.loads(report.read_text(encoding='utf-8'))['results']
+                  document = json.loads(report.read_text(encoding='utf-8'))
+                  results = document['results']
                   summary, rows = results['summary'], results['tests']
                   counts = Counter(row['status'] for row in rows)
                   statuses = ('passed', 'failed')
@@ -328,6 +339,28 @@ jobs:
                   )
                   if not complete:
                       raise ValueError('incomplete report')
+                  if os.environ['XI_TEST_RAISE_TRACE'] == '1':
+                      # Publish counts and source evidence without ephemeral runner paths or raw logs.
+                      location = re.compile(r'default_healer_raise\.lua:([0-9]{1,3})')
+                      safe_file = re.compile(r'(?:^|/)((?:scripts/tests|modules)/[A-Za-z0-9_./-]+\.lua)$')
+                      wait_error = 'bounded natural default healer recovery did not complete'
+
+                      def clean_error(message):
+                          match = location.search(message)
+                          source = f'default_healer_raise.lua:{match[1]}' if match else ''
+                          detail = wait_error if wait_error in message else 'Lua case failed'
+                          return f'{source}: {detail}' if source else detail
+
+                      for row in rows:
+                          row['stdout'] = []
+                          match = safe_file.search(row['filePath'].replace('\\', '/'))
+                          source = match[1] if match else ''
+                          row['filePath'] = source if '..' not in source.split('/') else ''
+                          row['trace'] = clean_error(row['trace']) if row['trace'] else ''
+                          for attempt in row['retryAttempts']:
+                              if attempt['message']:
+                                  attempt['message'] = clean_error(attempt['message'])
+                      report.write_text(json.dumps(document), encoding='utf-8')
               except (OSError, ValueError, KeyError, TypeError):
                   output.write(b'\n[XI_TEST_REPORT] Missing or incomplete Lua report.\n')
                   raise SystemExit(exit_status or 65)
@@ -385,10 +418,11 @@ jobs:
           raise_phase = re.compile(
               r'^\[XI_TEST_RAISE\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
               r'healer=(?:1|2) level=(?:24|25|55|56|69|70|99) '
-              r'phase=(?:(?:CLEAR|PLAYER|HEALER|TANK|KO|RECOVERY)_(?:BEGIN|END)|COMPLETE)$'
+              r'phase=(?:(?:CLEAR|PLAYER|HEALER|TANK|KO|RECOVERY)_(?:BEGIN|END)|COMPLETE|'
+              r'MAGIC_(?:START|USE|INTERRUPTED)|RECOVERY_TIMEOUT)$'
           )
           child_exit = re.compile(r'^\[XI_TEST_EXIT\] child=0x[0-9a-f]{8}$')
-          crash = re.compile(r'^Crash reason:  (EXCEPTION_[A-Z_]{1,32}|structured-exception)$')
+          crash = re.compile(r'^Crash reason:  (EXCEPTION_[A-Z_]{1,32}|structured-exception|unhandled-exception)$')
           fixed = {
               '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
               '[XI_TEST_LIMIT] xi_test timed out after 45 minutes.',
@@ -467,7 +501,7 @@ jobs:
         if: ${{ always() && (inputs.windows_release_diagnostic || inputs.windows_release_full_trace) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-release-${{ inputs.windows_release_full_trace && 'full-' || '' }}progress-${{ github.sha }}
+          name: windows-release-${{ inputs.windows_release_full_trace && 'full-' || inputs.windows_release_raise_ii_control && 'raise-ii-control-' || '' }}progress-${{ github.sha }}
           path: xi-test-windows-release-progress.log
           if-no-files-found: error
           retention-days: 7
@@ -488,7 +522,7 @@ jobs:
           status-check-name: 'xi_test (${{ inputs.runner }}, ${{ inputs.build_type }})'
           annotate: true
           upload-artifact: true
-          artifact-name: "xi_test-ctrf-${{ runner.os }}-${{ inputs.build_type }}${{ inputs.windows_release_diagnostic && '-focused' || '' }}"
+          artifact-name: "xi_test-ctrf-${{ runner.os }}-${{ inputs.build_type }}${{ inputs.windows_release_raise_ii_control && '-raise-ii-control' || inputs.windows_release_diagnostic && '-focused' || '' }}"
 
       - name: Upload sanitizer reports
         if: ${{ always() && contains(fromJSON('["ASAN", "UBSAN", "TSAN"]'), inputs.build_type) }}

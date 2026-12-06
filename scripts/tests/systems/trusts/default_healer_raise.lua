@@ -59,7 +59,7 @@ describe('Ordinary default WHM recovery', function()
         return healer, val
     end
 
-    local function observe(healer, val, rows)
+    local function observe(healer, val, rows, fixtureSpell, level)
         rows = rows or { starts = {}, uses = {}, interrupts = {} }
         for _, pair in ipairs({ { 'MAGIC_START', 'starts' }, { 'MAGIC_USE', 'uses' }, { 'MAGIC_INTERRUPTED', 'interrupts' } }) do
             local kind, bucket = pair[1], pair[2]
@@ -68,6 +68,10 @@ describe('Ordinary default WHM recovery', function()
                     target:getID() == val:getID() and
                     (spell:getID() == 12 or spell:getID() == 13 or spell:getID() == 140)
                 then
+                    if fixtureSpell then
+                        trace(fixtureSpell, level, kind)
+                    end
+
                     table.insert(rows[bucket], { actor = caster:getID(), spell = spell:getID(), mp = caster:getMP(),
                         targetHP = target:getHP(), raiseEligible = target:canReceiveTrustRaise() })
                 end
@@ -83,12 +87,16 @@ describe('Ordinary default WHM recovery', function()
         assert(val:isDead() and val:canReceiveTrustRaise())
     end
 
-    local function waitFor(predicate)
+    local function waitFor(predicate, fixtureSpell, level)
         for _ = 1, 45 do
             xi.test.world:skipTime(1)
             if predicate() then
                 return
             end
+        end
+
+        if fixtureSpell then
+            trace(fixtureSpell, level, 'RECOVERY_TIMEOUT')
         end
 
         assert(false, 'bounded natural default healer recovery did not complete')
@@ -97,7 +105,7 @@ describe('Ordinary default WHM recovery', function()
     local function natural(spell, level, expected)
         local healer, val = fixture(spell, level)
         local owner = assert(fixtureOwner)
-        local rows = observe(healer, val)
+        local rows = observe(healer, val, nil, spell, level)
         local id, index = val:getID(), val:getTargID()
         local main, sub, mlvl, slvl = healer:getMainJob(), healer:getSubJob(), healer:getMainLvl(), healer:getSubLvl()
         local list = healer:getSpellListId()
@@ -113,7 +121,7 @@ describe('Ordinary default WHM recovery', function()
         trace(spell, level, 'RECOVERY_BEGIN')
         waitFor(function()
             return not val:isDead()
-        end)
+        end, spell, level)
         trace(spell, level, 'RECOVERY_END')
 
         assert(#rows.starts == 1 and #rows.uses == 1 and #rows.interrupts == 0)
@@ -135,6 +143,10 @@ describe('Ordinary default WHM recovery', function()
         xi.test.world:setSetting('main.ENABLE_MOCHIRII_TWILLS_TRUST_GAMEPLAY', true)
         xi.test.world:setSetting('main.ENABLE_MOCHIRII_TWILLS_FULL_ALLIANCE', false)
         xi.test.world:setSetting('main.TRUST_JOB99_VALAINERAL', true)
+    end)
+
+    it('lets a single fresh level 56 Cherukiki naturally cast Raise II', function()
+        natural(xi.magic.spell.CHERUKIKI, 56, xi.magic.spell.RAISE_II)
     end)
 
     it('lets baseline Cherukiki naturally Raise retained Val with native costs', function()
