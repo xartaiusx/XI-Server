@@ -75,9 +75,13 @@ describe('Ordinary default WHM recovery', function()
         assert(false, 'bounded natural default healer recovery did not complete')
     end
 
-    local function natural(spell, level, expected)
+    local function natural(spell, level, expected, requireIsolatedOwner)
         local healer, val = fixture(spell, level)
         local owner = assert(fixtureOwner)
+        if requireIsolatedOwner then
+            assert(#owner:getZone():getPlayers() == 1, 'threshold fixture must own its zone session')
+        end
+
         local rows = observe(healer, val)
         local id, index = val:getID(), val:getTargID()
         local main, sub, mlvl, slvl = healer:getMainJob(), healer:getSubJob(), healer:getMainLvl(), healer:getSubLvl()
@@ -121,19 +125,34 @@ describe('Ordinary default WHM recovery', function()
         natural(xi.magic.spell.KARAHA_BARUHA, 99, xi.magic.spell.RAISE_III)
     end)
 
-    it('uses canonical WHM Raise level thresholds for both ordinary baseline healers', function()
-        for _, spell in ipairs(healers) do
+    -- Each threshold gets native before_each client cleanup. Clearing Trusts
+    -- alone leaves the preceding owner and its zone updates active.
+    local healerNames = { 'Cherukiki', 'Karaha Baruha' }
+    for index, spell in ipairs(healers) do
+        local name = healerNames[index]
+        it(string.format('checks %s native Raise at WHM level 24', name), function()
             local healer, val = fixture(spell, 24)
+            assert(#assert(fixtureOwner):getZone():getPlayers() == 1, 'threshold fixture must own its zone session')
             local rows = observe(healer, val)
             knockOut(val)
             xi.test.world:skipTime(3)
             xi.test.world:skipTime(3)
             assert(#rows.starts == 0 and val:getHP() == 0 and val:canReceiveTrustRaise())
-            for _, tier in ipairs({ { 25, 12 }, { 55, 12 }, { 56, 13 }, { 69, 13 }, { 70, 140 } }) do
-                natural(spell, tier[1], tier[2])
-            end
+        end)
+
+        for _, tier in ipairs({
+            { 25, xi.magic.spell.RAISE },
+            { 55, xi.magic.spell.RAISE },
+            { 56, xi.magic.spell.RAISE_II },
+            { 69, xi.magic.spell.RAISE_II },
+            { 70, xi.magic.spell.RAISE_III },
+        }) do
+            local level, expected = tier[1], tier[2]
+            it(string.format('checks %s native Raise at WHM level %d', name, level), function()
+                natural(spell, level, expected, true)
+            end)
         end
-    end)
+    end
 
     it('keeps native mana Silence recast and range rejection for both default healers', function()
         for _, spell in ipairs(healers) do

@@ -25,6 +25,7 @@
 
 #include "common/timer.h"
 #include "common/types/fn.h"
+#include "common/types/hash_map.h"
 
 #include "data/enums/music_slot.h"
 
@@ -68,6 +69,7 @@ public:
     void SpawnPETs(CCharEntity* PChar);
     void SpawnNPCs(CCharEntity* PChar);
     void SpawnTRUSTs(CCharEntity* PChar);
+    void SyncTrustVisibility(CCharEntity* viewer, CTrustEntity* trust);
     void SpawnConditionalNPCs(CCharEntity* PChar); // display Moogle in MogHouse in zone
     void SpawnTransport(CCharEntity* PChar);       // display ship/boat in zone
     void DespawnPC(CCharEntity* PChar);
@@ -144,8 +146,14 @@ private:
     // NOTE: These are all keyed by targid
     EntityList_t m_allyList;
     EntityList_t m_mobList;
+#ifdef _WIN32
+    // Windows Release has stalled shifting dense-map buckets in both registries.
+    HashMap<uint16, CBaseEntity*> m_petList;
+    HashMap<uint16, CBaseEntity*> m_trustList;
+#else
     EntityList_t m_petList;
     EntityList_t m_trustList;
+#endif
     EntityList_t m_npcList;
     EntityList_t m_TransportList;
     EntityList_t m_charList;
