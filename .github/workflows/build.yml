@@ -182,7 +182,6 @@ jobs:
       windows_release_diagnostic: true
       windows_release_expected_lua_cases: 2
 
-
   Windows_Release_Regression_Test:
     if: ${{ inputs.windows_release_follow_full }}
     name: Test full Windows Release after focused regression
@@ -203,3 +202,5 @@ jobs:
       multi_process: true
       xi_test: true
       startup_checks: true
+      windows_release_full_trace: true
+      windows_release_expected_lua_cases: 1809

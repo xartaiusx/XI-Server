@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import ctypes
+from functools import partial
 import ntpath
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ GARUDA_LIST = re.compile(
     rb"^\[XI_TEST_PET_INSERT\] [0-9]{13} ZONE_LIST_BEGIN avatar=GARUDA$"
 )
 PROBE_SECONDS = 7
+FULL_TRACE_SECONDS = 45 * 60
 MAX_THREADS = 64
 MAX_SYSTEM_THREAD_ROWS = 65_536
 
@@ -132,13 +134,17 @@ def exact_stall(log_path):
     return None
 
 
-def progress_stall(log_path):
+def progress_stall(log_path, watched_labels=()):
     with log_path.open("rb") as log:
         size = os.fstat(log.fileno()).st_size
         log.seek(max(0, size - 16_384))
         tail = log.read(16_384)
-    if any(line.startswith(b"[XI_TEST_PROGRESS] ") for line in tail.splitlines()):
-        return size
+    for line in reversed(tail.splitlines()):
+        if line.startswith(b"[XI_TEST_PROGRESS] "):
+            fields = line.split(b" ", 3)
+            if not watched_labels or (len(fields) == 4 and fields[3] in watched_labels):
+                return size
+            break
     return None
 
 
@@ -384,10 +390,22 @@ def sample_stack(kernel, child, executable, sample, elapsed, evidence, remaining
     return reason in {"RIP_CAPTURED", "NO_XI_TEST_RIP"}
 
 
-def run_diagnostic(executable, arguments, output, *, progress_only=False):
+def run_diagnostic(
+    executable,
+    arguments,
+    output,
+    *,
+    progress_only=False,
+    watched_labels=(),
+    timeout_seconds=120,
+):
     sampler = available_sampler()
-    seek_stall = progress_stall if progress_only else exact_stall
-    stall_seconds = 12 if progress_only else 2
+    seek_stall = (
+        partial(progress_stall, watched_labels=watched_labels)
+        if progress_only
+        else exact_stall
+    )
+    stall_seconds = 60 if watched_labels else (12 if progress_only else 2)
     with Path(LOG_NAME).open("x", encoding="ascii", buffering=1) as evidence:
         if sampler is None:
             print("[XI_TEST_STACK] SAMPLER_UNAVAILABLE", file=evidence)
@@ -395,7 +413,7 @@ def run_diagnostic(executable, arguments, output, *, progress_only=False):
             [executable, *arguments], stdout=output, stderr=subprocess.STDOUT
         )
         started = time.monotonic()
-        deadline = started + 120
+        deadline = started + timeout_seconds
         previous = None
         marked_at = started
         sample_at = started
@@ -405,7 +423,7 @@ def run_diagnostic(executable, arguments, output, *, progress_only=False):
                 now = time.monotonic()
                 remaining = deadline - now
                 if remaining <= 0:
-                    raise subprocess.TimeoutExpired(child.args, 120)
+                    raise subprocess.TimeoutExpired(child.args, timeout_seconds)
                 if (
                     sampler is not None
                     and samples < 2

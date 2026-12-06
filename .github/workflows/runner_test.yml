@@ -42,6 +42,11 @@ on:
         required: false
         type: boolean
         default: false
+      windows_release_full_trace:
+        description: 'Trace the full unfiltered Windows Release suite and keep partial progress.'
+        required: false
+        type: boolean
+        default: false
       windows_release_expected_lua_cases:
         description: 'Expected Lua report size for the diagnostic revision.'
         required: false
@@ -200,18 +205,19 @@ jobs:
         run: python ./tools/dbtool.py update
 
       - name: Run xi_test
-        if: ${{ inputs.xi_test && !inputs.windows_release_diagnostic }}
+        if: ${{ inputs.xi_test && !inputs.windows_release_diagnostic && !inputs.windows_release_full_trace }}
         id: xi_test
         continue-on-error: true
         run: ./xi_test --keep-going --retry 5 --output tests.ctrf.json
 
-      - name: Run Windows Release Trust alliance diagnostic
-        if: ${{ inputs.windows_release_diagnostic }}
+      - name: Run instrumented Windows Release xi_test
+        if: ${{ inputs.windows_release_diagnostic || inputs.windows_release_full_trace }}
         id: xi_test_diagnostic
         continue-on-error: true
-        timeout-minutes: 4
+        timeout-minutes: ${{ inputs.windows_release_full_trace && 50 || 4 }}
         env:
           XI_TEST_PROGRESS: '1'
+          XI_TEST_FULL_TRACE: ${{ inputs.windows_release_full_trace }}
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
           python - <<'PY'
@@ -225,7 +231,7 @@ jobs:
           import time
 
           sys.path.insert(0, str(Path('tools/ci').resolve()))
-          from windows_release_pet_stack import run_diagnostic
+          from windows_release_pet_stack import FULL_TRACE_SECONDS, run_diagnostic
 
           sha = os.environ['GITHUB_SHA']
           ref = os.environ['GITHUB_REF']
@@ -243,36 +249,61 @@ jobs:
               'summons exactly one PC plus the locked 17-Trust QA alliance',
           )
           suite = 'modules::Module: Trust evidence lanes'
-          selector = f"^{suite}::({'|'.join(cases)})$"
-          if expected != len(cases) or report.exists():
+          full_trace = os.environ['XI_TEST_FULL_TRACE'] == 'true'
+          if expected < len(cases) or (not full_trace and expected != len(cases)) or report.exists():
               raise SystemExit('The expected Lua count is missing or a stale CTRF report exists.')
+          if full_trace:
+              arguments = ['--keep-going', '--retry', '5']
+              watched_labels = tuple(label.encode() for case in cases for label in (case, f'{suite}::{case}'))
+              timeout = FULL_TRACE_SECONDS
+          else:
+              selector = f"^{suite}::({'|'.join(cases)})$"
+              arguments = ['--file', r'trust_evidence_lanes\.lua$', '--filter', selector, '--retry', '0']
+              watched_labels = ()
+              timeout = 120
+          arguments += ['--output', str(report)]
 
           with Path('xi-test-windows-release.raw.log').open('wb', buffering=0) as output:
               print(f'ref={ref} sha={sha} binary_sha256={hashlib.sha256(image).hexdigest()}', flush=True)
               start = time.time_ns() // 1_000_000
               try:
                   returncode = run_diagnostic(
-                      executable,
-                      ['--file', r'trust_evidence_lanes\.lua$', '--filter', selector, '--retry', '0', '--output', str(report)],
-                      output, progress_only=True)
+                      executable, arguments, output, progress_only=True,
+                      watched_labels=watched_labels, timeout_seconds=timeout)
               except subprocess.TimeoutExpired:
-                  output.write(b'\n[XI_TEST_LIMIT] xi_test timed out after 2 minutes.\n')
-                  raise SystemExit(124)
+                  minutes = timeout // 60
+                  output.write(f'\n[XI_TEST_LIMIT] xi_test timed out after {minutes} minutes.\n'.encode())
+                  if not full_trace:
+                      raise SystemExit(124)
+                  returncode = 124
               stop = time.time_ns() // 1_000_000
 
               try:
+                  if report.stat().st_size > 32 * 1024 * 1024:
+                      raise ValueError('oversized Lua report')
                   results = json.loads(report.read_text(encoding='utf-8'))['results']
                   summary, rows = results['summary'], results['tests']
                   counts = Counter(row['status'] for row in rows)
                   statuses = ('passed', 'failed')
+                  if full_trace:
+                      selection_complete = (
+                          len({(row['suite'], row['name']) for row in rows}) == expected
+                          and all(type(row['retries']) is int and 0 <= row['retries'] <= 5 for row in rows)
+                          and summary['skipped'] == 0
+                          and summary['flaky'] == sum(row['flaky'] is True for row in rows)
+                      )
+                  else:
+                      selection_complete = (
+                          tuple(row['name'] for row in rows) == cases
+                          and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
+                          and summary['skipped'] == 23 and summary['flaky'] == 0
+                      )
                   complete = (
                       type(summary['tests']) is int and summary['tests'] == expected == len(rows)
-                      and tuple(row['name'] for row in rows) == cases
-                      and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
+                      and selection_complete
                       and set(counts) <= set(statuses)
                       and all(summary[status] == counts[status] for status in statuses)
-                      and summary['skipped'] == 23
-                      and summary['pending'] == summary['other'] == summary['flaky'] == 0
+                      and summary['pending'] == summary['other'] == 0
                       and start - 1000 <= summary['start'] <= summary['stop'] <= stop + 1000
                       and (returncode != 0 or counts['failed'] == 0)
                   )
@@ -289,9 +320,10 @@ jobs:
           PY
 
       - name: Preserve Windows Release progress
-        if: ${{ always() && inputs.windows_release_diagnostic }}
+        if: ${{ always() && (inputs.windows_release_diagnostic || inputs.windows_release_full_trace) }}
         run: |
           python - <<'PY'
+          from collections import deque
           import hashlib
           import os
           from pathlib import Path
@@ -300,7 +332,7 @@ jobs:
           raw = Path('xi-test-windows-release.raw.log')
           trace = Path('xi-test-windows-release-progress.log')
           # Preserve timings and case identity without publishing fixture labels or paths.
-          mark = re.compile(r'^\[XI_TEST_PROGRESS\] (\d+) ((?:SUITE|CASE|RESET|SETUP|BODY|RESTORE|TEARDOWN|CLIENT|BEFORE)_[A-Z_]+) (.+)$')
+          mark = re.compile(r'^\[XI_TEST_PROGRESS\] ([0-9]{13}) ((?:SUITE|CASE|RESET|SETUP|BODY|RESTORE|TEARDOWN|CLIENT|BEFORE)_[A-Z_]+) (.{1,1024})$')
           af2 = re.compile(
               r'^\[XI_TEST_AF2\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z '
               r'(?:ADD_ITEM|EQUIP_ITEM|SET_DAY|DESPAWN|SPAWN|'
@@ -330,13 +362,14 @@ jobs:
           cpp = re.compile(r'All tests passed \(\d+ assertions in \d+ test cases\)')
           fixed = {
               '[XI_TEST_LIMIT] xi_test timed out after 2 minutes.',
+              '[XI_TEST_LIMIT] xi_test timed out after 45 minutes.',
               '[XI_TEST_REPORT] Missing or incomplete Lua report.',
               '[XI_TEST_REPORT] Complete Lua report validated.',
           }
           stack_log = Path('xi-test-windows-release-stack.log')
           stack_line = re.compile(
               r'^\[XI_TEST_STACK\] (?:SAMPLER_UNAVAILABLE|MARKER_NOT_SAMPLED|PROBE_FAILED|'
-              r'SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,6}|'
+              r'SAMPLE sample=[12] pid=[0-9]{1,10} elapsed_ms=[0-9]{1,7}|'
               r'RIP sample=[12] thread=[a-f0-9]{1,8} location=xi_test\+0x[a-f0-9]{1,8}|'
               r'RESULT sample=[12] status=(?:CHILD_NOT_OWNED|SAMPLE_BUDGET|PROCESS_OPEN_FAILED|'
               r'CHILD_IMAGE_MISMATCH|CHILD_NOT_NATIVE_AMD64|IMAGE_SNAPSHOT_FAILED|IMAGE_SCAN_LIMIT|MISSING_IMAGE_RANGE|'
@@ -346,6 +379,8 @@ jobs:
           pet_spawn_count = 0
           pet_insert_count = 0
           pet_map_count = 0
+          full_trace = '${{ inputs.windows_release_full_trace }}' == 'true'
+          recent_progress = deque(maxlen=256)
           with trace.open('w', encoding='utf-8') as evidence:
               print('ref={} sha={} attempt={}'.format(
                   os.environ['GITHUB_REF'], os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ATTEMPT']), file=evidence)
@@ -356,7 +391,11 @@ jobs:
                           if match := mark.fullmatch(message):
                               timestamp, phase, label = match.groups()
                               identity = hashlib.sha256(label.encode()).hexdigest()
-                              print(f'[XI_TEST_PROGRESS] {timestamp} {phase} label_sha256={identity}', file=evidence)
+                              marker = f'[XI_TEST_PROGRESS] {timestamp} {phase} label_sha256={identity}'
+                              if full_trace:
+                                  recent_progress.append(marker)
+                              else:
+                                  print(marker, file=evidence)
                           elif af2.fullmatch(message) or weekday.fullmatch(message):
                               print(message, file=evidence)
                           elif pet_spawn_count < 512 and pet_spawn.fullmatch(message):
@@ -374,6 +413,8 @@ jobs:
                               print(summary.group(), file=evidence)
                           elif message in fixed:
                               print(message, file=evidence)
+              for marker in recent_progress:
+                  print(marker, file=evidence)
               if stack_log.is_file() and stack_log.stat().st_size <= 100_000:
                   with stack_log.open(encoding='ascii', errors='replace') as stack:
                       for index, line in enumerate(stack):
@@ -385,16 +426,16 @@ jobs:
           tail -40 xi-test-windows-release-progress.log
 
       - name: Upload Windows Release progress
-        if: ${{ always() && inputs.windows_release_diagnostic }}
+        if: ${{ always() && (inputs.windows_release_diagnostic || inputs.windows_release_full_trace) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-release-progress-${{ github.sha }}
+          name: windows-release-${{ inputs.windows_release_full_trace && 'full-' || '' }}progress-${{ github.sha }}
           path: xi-test-windows-release-progress.log
           if-no-files-found: error
           retention-days: 7
 
       - name: Publish Test Report
-        if: ${{ !cancelled() && inputs.xi_test && (!inputs.windows_release_diagnostic || steps.xi_test_diagnostic.outputs.report_valid == 'true') }}
+        if: ${{ !cancelled() && inputs.xi_test && (!(inputs.windows_release_diagnostic || inputs.windows_release_full_trace) || steps.xi_test_diagnostic.outputs.report_valid == 'true') }}
         uses: ctrf-io/github-test-reporter@dbb08957b5b2af918b39136ab2c5532002c7649b # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
