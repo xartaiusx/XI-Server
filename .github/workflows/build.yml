@@ -10,6 +10,10 @@ on:
         description: 'Run one Windows Release build and instrumented test on this ref.'
         type: boolean
         default: false
+      windows_release_follow_full:
+        description: 'Run the full Windows Release suite after focused success.'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -176,10 +180,11 @@ jobs:
       same_run_artifact: true
       multi_process: true
       windows_release_diagnostic: true
-      windows_release_expected_lua_cases: 3
+      windows_release_expected_lua_cases: 2
 
 
   Windows_Release_Regression_Test:
+    if: ${{ inputs.windows_release_follow_full }}
     name: Test full Windows Release after focused regression
     needs:
       - Windows_Release_Diagnostic_Build

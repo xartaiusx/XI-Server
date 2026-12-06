@@ -205,14 +205,13 @@ jobs:
         continue-on-error: true
         run: ./xi_test --keep-going --retry 5 --output tests.ctrf.json
 
-      - name: Run Windows Release SMN prefix diagnostic
+      - name: Run Windows Release Trust alliance diagnostic
         if: ${{ inputs.windows_release_diagnostic }}
         id: xi_test_diagnostic
         continue-on-error: true
         timeout-minutes: 4
         env:
           XI_TEST_PROGRESS: '1'
-          XI_TEST_PET_SPAWN_TRACE: '1'
           XI_TEST_EXPECTED_LUA_CASES: ${{ inputs.windows_release_expected_lua_cases }}
         run: |
           python - <<'PY'
@@ -240,11 +239,10 @@ jobs:
           report = Path('tests.ctrf.json')
           expected = int(os.environ['XI_TEST_EXPECTED_LUA_CASES'])
           cases = (
-              'has normal cost without matching day or weather',
-              'is reduced by elemental staves',
-              'is reduced on matching days with AF2 Body',
+              'summons the exact retail-control roster and clears idempotently',
+              'summons exactly one PC plus the locked 17-Trust QA alliance',
           )
-          suite = 'jobs::smn::Avatar perpetuation'
+          suite = 'modules::Module: Trust evidence lanes'
           selector = f"^{suite}::({'|'.join(cases)})$"
           if expected != len(cases) or report.exists():
               raise SystemExit('The expected Lua count is missing or a stale CTRF report exists.')
@@ -255,8 +253,8 @@ jobs:
               try:
                   returncode = run_diagnostic(
                       executable,
-                      ['--file', r'perpetuation\.lua$', '--filter', selector, '--retry', '0', '--output', str(report)],
-                      output)
+                      ['--file', r'trust_evidence_lanes\.lua$', '--filter', selector, '--retry', '0', '--output', str(report)],
+                      output, progress_only=True)
               except subprocess.TimeoutExpired:
                   output.write(b'\n[XI_TEST_LIMIT] xi_test timed out after 2 minutes.\n')
                   raise SystemExit(124)
@@ -273,7 +271,7 @@ jobs:
                       and all(row['suite'] == suite and row['retries'] == 0 for row in rows)
                       and set(counts) <= set(statuses)
                       and all(summary[status] == counts[status] for status in statuses)
-                      and summary['skipped'] == 2
+                      and summary['skipped'] == 23
                       and summary['pending'] == summary['other'] == summary['flaky'] == 0
                       and start - 1000 <= summary['start'] <= summary['stop'] <= stop + 1000
                       and (returncode != 0 or counts['failed'] == 0)
