@@ -146,12 +146,13 @@ private:
     EntityList_t m_allyList;
     EntityList_t m_mobList;
 #ifdef _WIN32
-    // Windows Release has stalled shifting dense-map buckets during native pet churn.
+    // Windows Release has stalled shifting dense-map buckets in both registries.
     HashMap<uint16, CBaseEntity*> m_petList;
+    HashMap<uint16, CBaseEntity*> m_trustList;
 #else
     EntityList_t m_petList;
-#endif
     EntityList_t m_trustList;
+#endif
     EntityList_t m_npcList;
     EntityList_t m_TransportList;
     EntityList_t m_charList;
