@@ -66,6 +66,16 @@ public:
         return m_irohaTravelAuthorized;
     }
 
+    void RequireValaineralBanishgaSafety()
+    {
+        m_valaineralBanishgaSafety = true;
+    }
+
+    auto RequiresValaineralBanishgaSafety() const -> bool
+    {
+        return m_valaineralBanishgaSafety;
+    }
+
 protected:
     auto CanCastSpell(CBattleEntity* PTarget, bool isEndOfCast) -> bool;
     auto HasCost() -> bool;
@@ -82,5 +92,6 @@ protected:
     bool                    m_interrupted{ false };
     bool                    m_instantCast{ false };
     bool                    m_irohaTravelAuthorized{ false };
+    bool                    m_valaineralBanishgaSafety{ false };
     uint8                   m_flags{ 0 };
 };

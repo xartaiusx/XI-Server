@@ -2548,7 +2548,8 @@ void CBattleEntity::OnCastFinished(CMagicState& state, action_t& action)
 
     for (auto* PTarget : PAI->TargetFind->m_targets)
     {
-        if (trustcombat::IsSleepProtected(this, PTarget))
+        if (trustcombat::IsSleepProtected(this, PTarget) ||
+            (state.RequiresValaineralBanishgaSafety() && !trustcombat::IsValaineralBanishgaTarget(this, PTarget)))
         {
             continue;
         }

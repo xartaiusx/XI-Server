@@ -484,6 +484,20 @@ xi.spells.enhancing.calculateEnhancingDuration = function(caster, target, spell,
     return duration
 end
 
+-- Iroha can fill gaps with an area cast without weakening a recipient's existing defense.
+local function keepsStrongerDefense(caster, target, effect, power)
+    if
+        (effect == xi.effect.PROTECT or effect == xi.effect.SHELL) and
+        caster:isDevelopedTrust() and
+        caster:getTrustID() == xi.magic.spell.IROHA_II
+    then
+        local current = target:getStatusEffect(effect)
+        return current and current:getPower() > power
+    end
+
+    return false
+end
+
 -- Main function for Enhancing Spells.
 xi.spells.enhancing.useEnhancingSpell = function(caster, target, spell)
     local spellId    = spell:getID()
@@ -589,6 +603,12 @@ xi.spells.enhancing.useEnhancingSpell = function(caster, target, spell)
     --------------------------------------------------
     local basePower  = xi.spells.enhancing.calculateEnhancingBasePower(caster, target, spell, spellId, spellEffect)
     local finalPower = xi.spells.enhancing.calculateEnhancingFinalPower(caster, target, spell, basePower, spellGroup, tier, spellEffect)
+
+    if keepsStrongerDefense(caster, target, spellEffect, finalPower) then
+        spell:setMsg(xi.msg.basic.MAGIC_NO_EFFECT)
+        return xi.effect.NONE
+    end
+
     local duration   = xi.spells.enhancing.calculateEnhancingDuration(caster, target, spell, spellId, spellGroup, spellEffect)
 
     ------------------------------

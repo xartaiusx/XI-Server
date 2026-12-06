@@ -142,6 +142,13 @@ spellObject.onMobSpawn = function(mob)
         mob:addGambit(ai.t.PARTY, { ai.c.STATUS, xi.effect.SLEEP_I }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.CURE })
     end
 
+    if developed then
+        mob:addGambit(ai.t.TARGET, {
+            { ai.c.IS_ECOSYSTEM, xi.ecosystem.UNDEAD },
+            { ai.c.CASTER_MPP_GTE, 75 },
+        }, { ai.r.MA, ai.s.VAL_BANISHGA, 0 })
+    end
+
     if lvl >= 65 then
         local banish = developed and { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.BANISH } or { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.BANISH_III }
         mob:addGambit(ai.t.TARGET, { ai.c.IS_ECOSYSTEM, xi.ecosystem.UNDEAD }, banish, 45)

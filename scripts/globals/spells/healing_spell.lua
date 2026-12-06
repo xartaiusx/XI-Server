@@ -7,6 +7,86 @@ require('scripts/globals/magic')
 xi.spells.healing = xi.spells.healing or {}
 local healing = xi.spells.healing
 
+-- Esuna uses the same candidate ailments for effect resolution and Trust AI.
+local esunaRemovables =
+{
+    xi.effect.FLASH,
+    xi.effect.BLINDNESS,
+    xi.effect.PARALYSIS,
+    xi.effect.POISON,
+    xi.effect.CURSE_I,
+    xi.effect.CURSE_II,
+    xi.effect.DISEASE,
+    xi.effect.PLAGUE,
+}
+
+local esunaMiseryRemovables =
+{
+    xi.effect.FLASH,
+    xi.effect.BLINDNESS,
+    xi.effect.PARALYSIS,
+    xi.effect.POISON,
+    xi.effect.CURSE_I,
+    xi.effect.CURSE_II,
+    xi.effect.DISEASE,
+    xi.effect.PLAGUE,
+    xi.effect.WEIGHT,
+    xi.effect.BIND,
+    xi.effect.BIO,
+    xi.effect.DIA,
+    xi.effect.BURN,
+    xi.effect.FROST,
+    xi.effect.CHOKE,
+    xi.effect.RASP,
+    xi.effect.SHOCK,
+    xi.effect.DROWN,
+    xi.effect.STR_DOWN,
+    xi.effect.DEX_DOWN,
+    xi.effect.VIT_DOWN,
+    xi.effect.AGI_DOWN,
+    xi.effect.INT_DOWN,
+    xi.effect.MND_DOWN,
+    xi.effect.CHR_DOWN,
+    xi.effect.ADDLE,
+    xi.effect.SLOW,
+    xi.effect.HELIX,
+    xi.effect.ACCURACY_DOWN,
+    xi.effect.ATTACK_DOWN,
+    xi.effect.EVASION_DOWN,
+    xi.effect.DEFENSE_DOWN,
+    xi.effect.MAGIC_ACC_DOWN,
+    xi.effect.MAGIC_ATK_DOWN,
+    xi.effect.MAGIC_EVASION_DOWN,
+    xi.effect.MAGIC_DEF_DOWN,
+    xi.effect.MAX_TP_DOWN,
+    xi.effect.MAX_MP_DOWN,
+    xi.effect.MAX_HP_DOWN,
+}
+
+---@param caster CBaseEntity
+---@return xi.effect[]
+healing.getEsunaRemovables = function(caster)
+    if caster:hasStatusEffect(xi.effect.AFFLATUS_MISERY) then
+        return esunaMiseryRemovables
+    end
+
+    return esunaRemovables
+end
+
+-- Only effects present on the caster can be selected by native Esuna.
+---@param caster CBaseEntity
+---@return xi.effect[]
+healing.getEsunaCasterEffects = function(caster)
+    local effects = {}
+    for _, effect in ipairs(healing.getEsunaRemovables(caster)) do
+        if caster:hasStatusEffect(effect) then
+            effects[#effects + 1] = effect
+        end
+    end
+
+    return effects
+end
+
 -- Old rows are descending exclusive lower bounds (power, divisor, constant).
 -- Modern rows are ascending exclusive upper bounds and add a base power.
 local curves =

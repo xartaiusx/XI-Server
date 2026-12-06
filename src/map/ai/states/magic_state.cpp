@@ -324,8 +324,9 @@ auto CMagicState::Update(timer::time_point tick) -> bool
             return false;
         }
 
-        // Slept/stunned/petrified/etc. at the moment of completion: the cast is interrupted.
-        if (m_PEntity->StatusEffectContainer->HasPreventActionEffect())
+        // Also recheck the autonomous Banishga splash before spending MP.
+        if (m_PEntity->StatusEffectContainer->HasPreventActionEffect() ||
+            (m_valaineralBanishgaSafety && !trustcombat::CanUseValaineralBanishga(m_PEntity, PTarget)))
         {
             m_interrupted = true;
         }

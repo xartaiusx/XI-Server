@@ -425,6 +425,104 @@ describe('Valaineral native combat consumers', function()
         assert(val:getMod(xi.mod.DOUBLE_ATTACK) == double)
     end)
 
+    it('uses native Valaineral Brazen Rush to land two Sword swings with shared recast', function()
+        fixedContact()
+        assert(val:isDevelopedTrust() and val:getWeaponSkillType(xi.slot.MAIN) == xi.skill.SWORD)
+        assert(val:hasDevelopedTrustFencerWeapon() and val:getJobPointLevel(xi.jp.BRAZEN_RUSH_EFFECT) == 20)
+        val:setMobMod(xi.mobMod.MULTI_HIT, 0)
+        for _, mod in ipairs({
+            xi.mod.DOUBLE_ATTACK, xi.mod.TRIPLE_ATTACK, xi.mod.QUAD_ATTACK, xi.mod.MYTHIC_OCC_ATT_TWICE,
+            xi.mod.MYTHIC_OCC_ATT_THRICE, xi.mod.KICK_ATTACK_RATE, xi.mod.DAKEN, xi.mod.ZANSHIN, xi.mod.REGAIN,
+        }) do
+            val:setMod(mod, 0)
+        end
+
+        mob:setMobMod(xi.mobMod.NO_REST, 1)
+        mob:setMod(xi.mod.REGEN, 0)
+        mob:setMod(xi.mod.PHALANX, 0)
+
+        local function swing(expected)
+            owner.packets:clear()
+            val:lookAt(mob:getPos())
+            val:setTP(0)
+            val:setAutoAttackEnabled(true)
+            local hp = mob:getHP()
+            local swings
+            -- Sample in 400-ms world ticks to stay inside Brazen Rush's first 3-second tier.
+            for _ = 1, 7 do
+                xi.test.world:tick()
+                for _, packet in ipairs(owner.packets:actionPackets()) do
+                    if packet.cmd_no == xi.action.category.BASIC_ATTACK then
+                        assert(packet.m_uID ~= owner:getID(), 'the facing-away owner must stay out of melee')
+                        if packet.m_uID == val:getID() then
+                            assert(not swings and #packet.target == 1 and packet.target[1].m_uID == mob:getID())
+                            swings = packet.target[1].result
+                        end
+                    end
+                end
+
+                if swings then
+                    break
+                end
+            end
+
+            val:setAutoAttackEnabled(false)
+            assert(swings and #swings == expected, string.format('expected %d native Sword swings, observed %d', expected, swings and #swings or 0))
+            local damage = 0
+            for _, result in ipairs(swings) do
+                assert(result.miss == xi.action.resolution.HIT and result.value > 0)
+                damage = damage + result.value
+            end
+
+            assert(hp - mob:getHP() == damage, 'all packet damage must match the actual enemy HP loss')
+            assert(val:getTP() > 0, 'the actual native hits must generate TP')
+            return val:getTP(), damage
+        end
+
+        -- Ready the already-engaged attack state without producing extra swings.
+        xi.test.world:skipTime(5)
+        local normalTP, normalDamage = swing(1)
+        local attack = val:getMod(xi.mod.ATT)
+        xi.test.world:skipTime(5)
+
+        local recast
+        val:addListener('ABILITY_USE', 'NATIVE_VALAINERAL_BRAZEN_RUSH', function(actor, target, ability, action)
+            assert(not recast and actor:getID() == val:getID() and target:getID() == val:getID())
+            assert(ability:getID() == xi.jobAbility.BRAZEN_RUSH)
+            assert(ability:getRecast() == 2700 and action:getRecast() == 2700)
+            recast = action:getRecast()
+        end)
+
+        assert(not val:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
+        assert(owner.actions:useTrustAbility(val, val, xi.jobAbility.BRAZEN_RUSH))
+        for _ = 1, 6 do
+            xi.test.world:tick()
+            if recast then
+                break
+            end
+        end
+
+        val:removeListener('NATIVE_VALAINERAL_BRAZEN_RUSH')
+        assert(recast and val:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
+        assert(not val:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL))
+
+        local effect = val:getStatusEffect(xi.effect.BRAZEN_RUSH)
+        assert(effect and effect:getOriginID() == val:getID() and effect:getPower() == 100)
+        assert(val:getMod(xi.mod.DOUBLE_ATTACK) == 100 and val:getMod(xi.mod.ATT) == attack + 80)
+        local brazenTP, brazenDamage = swing(2)
+        assert(effect:getPower() == 100, 'both native melee hits must precede the first natural decay tick')
+        assert(brazenTP == normalTP * 2, 'the two native hits must each add normal Sword TP')
+        assert(val:isEngaged() and val:getTarget():getID() == mob:getID())
+        printf('VALAINERAL_BRAZEN_MELEE baseline_damage=%d baseline_tp=%d brazen_damage=%d brazen_tp=%d recast=%d',
+            normalDamage, normalTP, brazenDamage, brazenTP, recast)
+
+        xi.test.world:skipTime(31)
+        assert(not val:hasStatusEffect(xi.effect.BRAZEN_RUSH))
+        assert(val:getMod(xi.mod.DOUBLE_ATTACK) == 0 and val:getMod(xi.mod.ATT) == attack)
+        assert(val:hasRecast(xi.recast.ABILITY, xi.recastID.SPECIAL2))
+        assert(not owner.actions:useTrustAbility(val, val, xi.jobAbility.BRAZEN_RUSH), 'expired effect must leave the native shared recast')
+    end)
+
     it('redirects real incoming melee to the approved Cover protector and stops at expiration', function()
         local function assertCoverGeometry()
             local x, y, z    = mob:getXPos(), mob:getYPos(), mob:getZPos()

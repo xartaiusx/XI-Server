@@ -35,6 +35,8 @@ namespace trustcombat
 auto SleepApplication(CBattleEntity* actor, CBattleEntity* target) -> uint64;
 void RecordResolvedAction(CBattleEntity* actor, CBattleEntity* primaryTarget, const action_t& action, uint64 sleepApplication = 0);
 bool IsSleepProtected(CBattleEntity* actor, CBattleEntity* target);
+bool IsValaineralBanishgaTarget(CBattleEntity* actor, CBattleEntity* target);
+bool CanUseValaineralBanishga(CBattleEntity* actor, CBattleEntity* primary);
 
 } // namespace trustcombat
 
@@ -55,6 +57,7 @@ public:
     void Despawn() override;
     auto Ability(EntityId target, uint16 abilityid) -> bool override;
     auto Cast(EntityId target, SpellID spellid) -> bool override;
+    auto CastValaineralBanishga(EntityId target) -> bool;
     auto RangedAttack(EntityId target) -> bool override;
 
     static constexpr float RoamDistance    = { 3.0f };

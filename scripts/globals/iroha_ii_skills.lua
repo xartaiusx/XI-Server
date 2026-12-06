@@ -34,6 +34,8 @@ irohaSkills.elemental = function(element, damageType, dispels)
             }
 
             local info = xi.mobskills.mobMagicalMove(mob, target, skill, action, params)
+            -- The native damage calculation has already applied Save TP for this weapon skill.
+            mob:delStatusEffect(xi.effect.HAGAKURE)
             if xi.mobskills.processDamage(mob, target, skill, action, info) then
                 target:takeDamage(info.damage, mob, info.attackType, info.damageType)
                 if dispels and target:isAlive() then

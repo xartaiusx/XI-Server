@@ -24,6 +24,7 @@
 #include "ability.h"
 #include "action/action.h"
 #include "ai/helpers/gambits_container.h"
+#include "ai/helpers/targetfind.h"
 #include "ai/states/magic_state.h"
 #include "ai/states/range_state.h"
 #include "common/settings.h"
@@ -38,6 +39,7 @@
 #include "packets/basic.h"
 #include "player_controller.h"
 #include "recast_container.h"
+#include "spell.h"
 #include "status_effect_container.h"
 #include "utils/battleutils.h"
 #include "utils/charutils.h"
@@ -906,6 +908,54 @@ bool trustcombat::IsSleepProtected(CBattleEntity* actor, CBattleEntity* target)
     auto* owner = dynamic_cast<CCharEntity*>(actor->PMaster);
     return owner && trustutils::CanUseTwillsTrustGameplay(owner) &&
            target->StatusEffectContainer->IsOrdinaryTrustSleepProtected(owner->serial());
+}
+
+bool trustcombat::IsValaineralBanishgaTarget(CBattleEntity* actor, CBattleEntity* target)
+{
+    auto* owner = actor ? dynamic_cast<CCharEntity*>(actor->PMaster) : nullptr;
+    auto* mob   = dynamic_cast<CMobEntity*>(target);
+    return IsOrdinaryTrustEnemy(mob, owner) && !mob->IsNameHidden() && !mob->StatusEffectContainer->IsAsleep() &&
+           ThreatensOrdinaryTrustParty(mob, owner);
+}
+
+bool trustcombat::CanUseValaineralBanishga(CBattleEntity* actor, CBattleEntity* primary)
+{
+    auto* trust = dynamic_cast<CTrustEntity*>(actor);
+    auto* owner = trust ? dynamic_cast<CCharEntity*>(trust->PMaster) : nullptr;
+    auto* spell = spell::GetSpell(SpellID::Banishga);
+    if (!trust || trust->trustID() != static_cast<uint16>(SpellID::Valaineral) || !trustdevelopment::IsEnabled(trust) ||
+        !CanUseOrdinaryTrustCombat(owner, trust) || trust->GetBattleTarget() != primary || !spell ||
+        spell->getAOE() != SPELLAOE_RADIAL || !IsValaineralBanishgaTarget(trust, primary) ||
+        primary->m_EcoSystem != xi::Ecosystem::Undead || !trust->CanSeeTarget(primary) ||
+        !trust->CanUseSpell(spell) || !battleutils::CanAffordSpell(trust, spell, 0, battleutils::SpellCostCheck::Guaranteed))
+    {
+        return false;
+    }
+
+    // Native splash includes nearby unclaimed mobs. Reject the entire cast
+    // if its current recipients include an unsafe bystander.
+    CTargetFind finder(trust);
+    const auto  flags = spell->getValidTarget();
+    if (!finder.getValidTarget(primary, flags))
+    {
+        return false;
+    }
+    finder.findWithinArea(primary, AOE_RADIUS::TARGET, spell->getRadius(), FINDFLAGS_NONE, flags);
+    if (finder.m_targets.empty() || finder.m_targets.front() != primary)
+    {
+        return false;
+    }
+
+    int undead = 0;
+    for (auto* recipient : finder.m_targets)
+    {
+        if (!IsValaineralBanishgaTarget(trust, recipient))
+        {
+            return false;
+        }
+        undead += (recipient->m_EcoSystem == xi::Ecosystem::Undead);
+    }
+    return undead >= 2;
 }
 
 auto trustcombat::SleepApplication(CBattleEntity* actor, CBattleEntity* target) -> uint64
@@ -2056,6 +2106,23 @@ auto CTrustController::Cast(const EntityId target, SpellID spellid) -> bool
     }
 
     return CMobController::Cast(castTarget, spellid);
+}
+
+auto CTrustController::CastValaineralBanishga(const EntityId target) -> bool
+{
+    if (!trustcombat::CanUseValaineralBanishga(POwner, target.resolve<CBattleEntity>()) || !Cast(target, SpellID::Banishga))
+    {
+        return false;
+    }
+
+    // Bind protection to the native state of this autonomous cast.
+    auto* state = dynamic_cast<CMagicState*>(POwner->PAI->GetCurrentState());
+    if (!state || state->GetSpell()->getID() != SpellID::Banishga)
+    {
+        return false;
+    }
+    state->RequireValaineralBanishgaSafety();
+    return true;
 }
 
 auto CTrustController::GetTopEnmity() const -> CBattleEntity*
