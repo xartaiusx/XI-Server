@@ -273,6 +273,149 @@ describe('Iroha II native merit consumers', function()
         assert(baseDamage(iroha, id) == before[id])
     end)
 
+    it('applies the native Iroha II Banish III divine bonus against undead', function()
+        local owner, iroha = spawn(xi.job.WHM)
+        local spellId = xi.magic.spell.BANISH_III
+        assert(owner.actions:hasTrustSpell(iroha, spellId))
+        assert(not iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+        iroha:setBaseSpeed(0)
+        iroha:setMod(xi.mod.REFRESH, 0)
+        iroha:setMod(xi.mod.CONSERVE_MP, 0)
+        iroha:setMod(xi.mod.MP_COST_REDUCTION, 0)
+        assert(iroha:getMP() >= 192 and xi.spells.damage.calculateSpellActionTypeMultiplier(iroha) == 1)
+        assert(iroha:addStatusEffect(xi.effect.DECOY_SHOT, {
+            duration = 120,
+            flag     = xi.effectFlag.NO_REST,
+            origin   = iroha,
+            silent   = true,
+        }))
+
+        stub('xi.combat.magicHitRate.calculateResistRate', 1)
+        stub('xi.spells.damage.calculateAdditionalResistTier', 1)
+        stub('xi.spells.damage.calculateDayAndWeather', 1)
+        stub('xi.spells.damage.calculateMagicCriticalMultiplier', 1)
+
+        local observedTargetId
+        local preWardDamage
+        local originalPhalanx = utils.handlePhalanx
+        stub('utils.handlePhalanx', function(target, damage)
+            if target:getID() == observedTargetId then
+                assert(preWardDamage == nil)
+                preWardDamage = damage
+            end
+
+            return originalPhalanx(target, damage)
+        end)
+
+        local function cast(undead)
+            local mob = assert(owner:getZone():insertDynamicEntity({
+                objtype              = xi.objType.MOB,
+                name                 = undead and 'Iroha_Banish_III_Undead' or 'Iroha_Banish_III_Control',
+                groupId              = undead and 26 or 7,
+                groupZoneId          = 55,
+                minLevel             = 99,
+                maxLevel             = 99,
+                respawn              = 0,
+                releaseIdOnDisappear = true,
+            }))
+            local id = mob:getID()
+            targets[#targets + 1] = id
+            SpawnMob(id)
+            assert(mob:isUndead() == undead and not mob:isNM())
+            mob:setAggressive(false)
+            mob:setAutoAttackEnabled(false)
+            mob:setRangedAttackEnabled(false)
+            mob:setMagicCastingEnabled(false)
+            mob:setMobAbilityEnabled(false)
+            mob:setMobMod(xi.mobMod.NO_MOVE, 1)
+            mob:setMobMod(xi.mobMod.NO_REST, 1)
+            mob:setMobMod(xi.mobMod.NO_DESPAWN, 1)
+            mob:setDropID(0)
+            mob:setMaxHP(1000000)
+            mob:setHP(1000000)
+            mob:setUnkillable(true)
+            for _, name in ipairs({ 'MDEF', 'DMG', 'DMGMAGIC', 'DMGMAGIC_II', 'UDMGMAGIC', 'LIGHT_SDT', 'PHALANX' }) do
+                local mod = assert(xi.mod[name], 'unknown Banish fixture modifier ' .. name)
+                mob:setMod(mod, 0)
+                assert(mob:getMod(mod) == 0, 'failed to normalize Banish fixture modifier ' .. name)
+            end
+
+            assert(mob:getMod(xi.mod.RECEIVED_DAMAGE_CAP) == 0)
+            assert(not mob:hasStatusEffect(xi.effect.ONE_FOR_ALL) and not mob:hasStatusEffect(xi.effect.STONESKIN))
+
+            local mnd = iroha:getStat(xi.mod.MND)
+            mob:setMod(xi.mod.MND, mob:getMod(xi.mod.MND) + mnd - mob:getStat(xi.mod.MND))
+            assert(mob:getStat(xi.mod.MND) == mnd)
+            assert(xi.combat.damage.ecosystemMultiplier(iroha, mob, 0) == 1)
+            local base = xi.spells.damage.calculateBaseDamage(iroha, mob, spellId, xi.magic.spellGroup.WHITE, xi.skill.DIVINE_MAGIC, xi.mod.MND)
+
+            local x, y, z = owner:getXPos(), owner:getYPos(), owner:getZPos()
+            mob:setPos(x, y, z + 2)
+            owner.actions:engage(mob)
+            owner:lookAt(2 * x - mob:getXPos(), y, 2 * z - mob:getZPos())
+            mob:updateEnmity(owner)
+            iroha:engage(mob:getTargID())
+            assert(owner:isEngaged() and owner:getTarget():getID() == id and not owner:isFacing(mob))
+            assert(iroha:isEngaged() and iroha:getTarget():getID() == id and iroha:canSee(mob, false))
+            assert(not mob:hasStatusEffect(xi.effect.SKILLCHAIN) and not iroha:hasRecast(xi.recast.MAGIC, spellId))
+
+            local hp, mp = mob:getHP(), iroha:getMP()
+            local outcome
+            observedTargetId = id
+            preWardDamage = nil
+            iroha:addListener('MAGIC_USE', 'IROHA_BANISH_III_UNDEAD', function(actor, target, spell, action)
+                assert(not outcome and actor:getID() == iroha:getID() and target:getID() == id and spell:getID() == spellId)
+                assert(action:getCategory() == xi.action.category.MAGIC_FINISH)
+                local skill = spell:getSkillType()
+                local element = spell:getElement()
+                outcome =
+                {
+                    damage     = action:getParam(id),
+                    recast     = action:getRecast(),
+                    preWard    = preWardDamage,
+                    bonus      = xi.spells.damage.calculateUndeadDivinePenalty(target, skill),
+                    mdef       = target:getMod(xi.mod.MDEF),
+                    mabToMdef  = xi.spells.damage.calculateMagicBonusDiff(actor, target, spellId, skill, element, 0),
+                    magicTaken = xi.combat.damage.calculateDamageAdjustment(target, false, true, false, false),
+                    lightSdt   = xi.combat.damage.magicalElementSDT(target, element),
+                }
+
+                assert(skill == xi.skill.DIVINE_MAGIC and element == xi.element.LIGHT)
+            end)
+
+            assert(owner.actions:useTrustSpell(iroha, mob, spellId))
+            xi.test.world:tickEntity(iroha)
+            xi.test.world:skipTime(5)
+            iroha:removeListener('IROHA_BANISH_III_UNDEAD')
+            local completion = assert(outcome, 'native Banish III must complete')
+            assert(completion.damage > 0 and completion.damage == hp - mob:getHP())
+            assert(iroha:getMP() == mp - 96 and iroha:hasRecast(xi.recast.MAGIC, spellId))
+            assert(completion.recast > 0 and not iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
+            owner:disengage()
+            return base, completion
+        end
+
+        local controlBase, control = cast(false)
+        xi.test.world:skipTime(46)
+        assert(not owner:isEngaged() and not iroha:hasRecast(xi.recast.MAGIC, spellId))
+        local undeadBase, undead = cast(true)
+        print(string.format('IROHA_BANISH_III|base=%d|control=%d|undead=%d|mp=96|recast=%d',
+            controlBase, control.damage, undead.damage, undead.recast))
+        for _, result in ipairs({ control, undead }) do
+            print(string.format('IROHA_BANISH_III_PHASE|base=%d|bonus=%g|mdef=%d|mabToMdef=%g|magicTaken=%g|lightSdt=%g|preWard=%s|packet=%d',
+                result == control and controlBase or undeadBase, result.bonus, result.mdef, result.mabToMdef,
+                result.magicTaken, result.lightSdt, tostring(result.preWard), result.damage))
+        end
+
+        assert(controlBase > 0 and undeadBase == controlBase and undead.recast == control.recast)
+        assert(control.bonus == 1 and undead.bonus == 1.5)
+        assert(control.mdef == 0 and undead.mdef == 0 and control.mabToMdef == undead.mabToMdef)
+        assert(control.magicTaken == 1 and undead.magicTaken == 1 and control.lightSdt == 1 and undead.lightSdt == 1)
+        assert(control.preWard == control.damage and undead.preWard == undead.damage)
+        assert(undead.damage == math.floor(control.damage * 1.5), 'the same native input must receive exactly one undead multiplier')
+    end)
+
     it('adds Yaegasumi job-point TP only to effective native weapon-skill TP while active', function()
         local owner, iroha = spawn()
         assert(iroha:getJobPointLevel(xi.jp.YAEGASUMI_EFFECT) == 20)

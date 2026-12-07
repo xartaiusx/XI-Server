@@ -22,12 +22,14 @@
 #include "gambits_container.h"
 
 #include "ability.h"
+#include "ai/helpers/targetfind.h"
 #include "ai/states/ability_state.h"
 #include "ai/states/magic_state.h"
 #include "ai/states/mobskill_state.h"
 #include "ai/states/petskill_state.h"
 #include "ai/states/range_state.h"
 #include "ai/states/weaponskill_state.h"
+#include "common/utils.h"
 #include "enmity_container.h"
 #include "lua/luautils.h"
 #include "notoriety_container.h"
@@ -93,6 +95,284 @@ auto ResolveIrohaEmergencyCure(CTrustEntity* trust, CBattleEntity* target) -> Ma
     }
 
     return std::nullopt;
+}
+
+auto ResolveIrohaEsuna(CTrustEntity* trust) -> Maybe<SpellID>
+{
+    auto* master = dynamic_cast<CCharEntity*>(trust->PMaster);
+    auto* esuna  = spell::GetSpell(SpellID::Esuna);
+    if (!master || trust->trustID() != static_cast<uint16>(SpellID::Iroha_II) || !trustdevelopment::IsEnabled(trust) || !trust->PAI->IsEngaged() ||
+        !esuna || esuna->getAOE() != SPELLAOE_RADIAL || esuna->getValidTarget() != TARGET_SELF || !trust->CanUseSpell(esuna) ||
+        !battleutils::CanAffordSpell(trust, esuna, 0, battleutils::SpellCostCheck::Guaranteed))
+    {
+        return std::nullopt;
+    }
+
+    const auto effects = luautils::callGlobal<sol::table>("xi.spells.healing.getEsunaCasterEffects", trust);
+    if (!effects.valid() || effects.empty())
+    {
+        return std::nullopt;
+    }
+
+    const float                 radius = esuna->getRadius();
+    std::vector<CBattleEntity*> reserved;
+    bool                        esunaPending = false;
+    master->ForPartyWithTrusts([&](CBattleEntity* member)
+                               {
+                                   if (member == trust || member->objtype != TYPE_TRUST || !member->PAI->IsCurrentState<CMagicState>())
+                                   {
+                                       return;
+                                   }
+
+                                   const auto* state = static_cast<CMagicState*>(member->PAI->GetCurrentState());
+                                   if (!state || state->IsCompleted())
+                                   {
+                                       return;
+                                   }
+
+                                   auto* spell = state->GetSpell();
+                                   if (spell->isNa())
+                                   {
+                                       reserved.push_back(state->target().resolve<CBattleEntity>());
+                                   }
+                                   else if (spell->getID() == SpellID::Esuna && member->loc.zone == trust->loc.zone &&
+                                            member->PInstance == trust->PInstance && member->PBattlefield == trust->PBattlefield &&
+                                            member->getBattleID() == trust->getBattleID() && distance(trust->loc.p, member->loc.p) <= radius)
+                                   {
+                                       esunaPending = true;
+                                   }
+                               });
+    if (esunaPending || std::ranges::contains(reserved, trust))
+    {
+        return std::nullopt;
+    }
+
+    CTargetFind preview(trust);
+    preview.findWithinArea(trust, AOE_RADIUS::TARGET, radius, FINDFLAGS_NONE, esuna->getValidTarget());
+    // With Misery, native Esuna can choose two different ailments. In either
+    // stance, only use it when every possible roll helps an unreserved ally.
+    const size_t maximumUnshared = effects.size() > 1 && trust->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::AfflatusMisery) ? 1 : 0;
+    size_t       unshared        = 0;
+    for (const auto& [index, effect] : effects)
+    {
+        const auto ailment = effect.as<xi::StatusEffect>();
+        if (std::ranges::none_of(preview.m_targets, [&](CBattleEntity* member)
+                                 {
+                                     return member != trust && (member->objtype == TYPE_PC || member->objtype == TYPE_TRUST) &&
+                                            !std::ranges::contains(reserved, member) && member->StatusEffectContainer->HasStatusEffect(ailment);
+                                 }) &&
+            ++unshared > maximumUnshared)
+        {
+            return std::nullopt;
+        }
+    }
+
+    return SpellID::Esuna;
+}
+
+auto ResolveIrohaCuraga(CTrustEntity* trust, CBattleEntity*& target) -> Maybe<SpellID>
+{
+    auto* master = dynamic_cast<CCharEntity*>(trust->PMaster);
+    if (!master || trust->trustID() != 1018 || !trustdevelopment::IsEnabled(trust))
+    {
+        return std::nullopt;
+    }
+
+    // Count meaningful group wounds against the same 65% recovery floor as
+    // ordinary Cure III. The native base floors make tier selection conservative.
+    constexpr int32 recoveryPercent  = 65;
+    constexpr int32 minimumMissingHP = 150;
+    auto            requiredHealing  = [&](CBattleEntity* member) -> int32
+    {
+        if (!member->isAlive() || member->GetHPP() >= recoveryPercent || member->GetMaxHP() - member->health.hp < minimumMissingHP)
+        {
+            return 0;
+        }
+
+        return static_cast<int32>((static_cast<int64>(member->GetMaxHP()) * recoveryPercent + 99) / 100) - member->health.hp;
+    };
+
+    auto inSamePartyContext = [&](CBattleEntity* member)
+    {
+        return member->isAlive() && member->loc.zone == trust->loc.zone && member->PInstance == trust->PInstance &&
+               member->PBattlefield == trust->PBattlefield && member->allegiance == trust->allegiance &&
+               member->getBattleID() == trust->getBattleID() && !member->inMogHouse() && !member->IsNameHidden();
+    };
+
+    // Match the developed Trust cast guard. Reserve only the primary of
+    // another Trust's unfinished Cure, without changing native splash.
+    std::vector<CBattleEntity*> reservedCureTargets;
+    master->ForPartyWithTrusts([&](CBattleEntity* member)
+                               {
+                                   if (member == trust || member->objtype != TYPE_TRUST || !member->PAI->IsCurrentState<CMagicState>())
+                                   {
+                                       return;
+                                   }
+
+                                   const auto* state = static_cast<CMagicState*>(member->PAI->GetCurrentState());
+                                   if (state && !state->IsCompleted() && state->GetSpell()->isCure())
+                                   {
+                                       reservedCureTargets.push_back(state->target().resolve<CBattleEntity>());
+                                   }
+                               });
+
+    int wounded = 0;
+    master->ForPartyWithTrusts([&](CBattleEntity* member)
+                               {
+                                   wounded += (inSamePartyContext(member) && requiredHealing(member) > 0 &&
+                                               !std::ranges::contains(reservedCureTargets, member));
+                               });
+    if (wounded < 2)
+    {
+        return std::nullopt;
+    }
+
+    const auto* geometry = spell::GetSpell(SpellID::Curaga);
+    if (!geometry || geometry->getAOE() != SPELLAOE_RADIAL)
+    {
+        return std::nullopt;
+    }
+
+    // The five native Curaga tiers share radial geometry and target flags.
+    // Skip any differently configured tier before applying a shared preview.
+    constexpr std::array<std::pair<SpellID, int32>, 5> curagas{
+        { { SpellID::Curaga, 60 }, { SpellID::Curaga_II, 130 }, { SpellID::Curaga_III, 270 }, { SpellID::Curaga_IV, 450 }, { SpellID::Curaga_V, 600 } }
+    };
+    std::array<bool, curagas.size()> ready{};
+    for (size_t i = 0; i < curagas.size(); ++i)
+    {
+        auto* spell = spell::GetSpell(curagas[i].first);
+        ready[i]    = spell && spell->getSpellFamily() == SPELLFAMILY_CURAGA &&
+                      spell->getAOE() == geometry->getAOE() && essentiallyEqual(spell->getRadius(), geometry->getRadius()) &&
+                      spell->getValidTarget() == geometry->getValidTarget() && trust->CanUseSpell(spell) &&
+                      battleutils::CanAffordSpell(trust, spell, 0, battleutils::SpellCostCheck::Guaranteed);
+    }
+
+    if (!std::ranges::any_of(ready, [](bool tier)
+                             {
+                                 return tier;
+                             }))
+    {
+        // A low-MP, moderate-wound fallback keeps the ordinary Curaga and
+        // single-target emergency priorities. Cura III targets the caster.
+        auto* cura     = spell::GetSpell(SpellID::Cura_III);
+        auto* curagaII = spell::GetSpell(SpellID::Curaga_II);
+        auto* cureII   = spell::GetSpell(SpellID::Cure_II);
+        if (!cura || !curagaII || !cureII)
+        {
+            return std::nullopt;
+        }
+
+        if (!trust->PAI->IsEngaged() || cura->getSpellFamily() != SPELLFAMILY_CURA || cura->getAOE() != SPELLAOE_RADIAL ||
+            cura->getValidTarget() != TARGET_SELF || !trust->CanUseSpell(cura) ||
+            !battleutils::CanAffordSpell(trust, cura, 0, battleutils::SpellCostCheck::Guaranteed) ||
+            battleutils::CanAffordSpell(trust, curagaII, 0, battleutils::SpellCostCheck::Guaranteed) ||
+            std::ranges::contains(reservedCureTargets, trust))
+        {
+            return std::nullopt;
+        }
+
+        constexpr uint8 singleCurePercent = 55;
+        CTargetFind     preview(trust);
+        bool            urgentSingleCure = false;
+        master->ForPartyWithTrusts([&](CBattleEntity* member)
+                                   {
+                                       if (inSamePartyContext(member) && member->GetHPP() < singleCurePercent &&
+                                           member->GetMaxHP() - member->health.hp >= 60 && distance(trust->loc.p, member->loc.p) <= 15.0f &&
+                                           !std::ranges::contains(reservedCureTargets, member) &&
+                                           preview.getValidTarget(member, cureII->getValidTarget()))
+                                       {
+                                           urgentSingleCure = true;
+                                       }
+                                   });
+        if (urgentSingleCure || !preview.getValidTarget(trust, cura->getValidTarget()))
+        {
+            return std::nullopt;
+        }
+
+        preview.reset();
+        preview.findWithinArea(trust, AOE_RADIUS::TARGET, cura->getRadius(), FINDFLAGS_NONE, cura->getValidTarget());
+        const auto stableWounds = std::ranges::count_if(preview.m_targets, [&](CBattleEntity* member)
+                                                        {
+                                                            return (member->objtype == TYPE_PC || member->objtype == TYPE_TRUST) &&
+                                                                   inSamePartyContext(member) && member->GetHPP() >= singleCurePercent &&
+                                                                   requiredHealing(member) > 0 && !std::ranges::contains(reservedCureTargets, member);
+                                                        });
+        if (stableWounds >= 2)
+        {
+            target = trust;
+            return SpellID::Cura_III;
+        }
+
+        return std::nullopt;
+    }
+
+    // Preview with a separate finder so native admission and the eventual
+    // completion still own targeting and evaluate current recipient positions.
+    CTargetFind finder(trust);
+    const auto  flags       = geometry->getValidTarget();
+    int         bestCovered = 1;
+    int32       bestNeed    = 0;
+    master->ForPartyWithTrusts([&](CBattleEntity* center)
+                               {
+                                   if (!inSamePartyContext(center) || distance(trust->loc.p, center->loc.p) > 15.0f ||
+                                       !finder.getValidTarget(center, flags) || std::ranges::contains(reservedCureTargets, center))
+                                   {
+                                       return;
+                                   }
+
+                                   finder.reset();
+                                   finder.findWithinArea(center, AOE_RADIUS::TARGET, geometry->getRadius(), FINDFLAGS_NONE, flags);
+                                   if (finder.m_targets.empty() || finder.m_targets.front() != center)
+                                   {
+                                       return;
+                                   }
+
+                                   int   covered    = 0;
+                                   int32 mostNeeded = 0;
+                                   for (auto* recipient : finder.m_targets)
+                                   {
+                                       if (recipient->objtype != TYPE_PC && recipient->objtype != TYPE_TRUST)
+                                       {
+                                           continue;
+                                       }
+
+                                       if (std::ranges::contains(reservedCureTargets, recipient))
+                                       {
+                                           continue;
+                                       }
+
+                                       const auto need = requiredHealing(recipient);
+                                       covered += (need > 0);
+                                       mostNeeded = std::max(mostNeeded, need);
+                                   }
+
+                                   if (covered > bestCovered || (covered >= 2 && covered == bestCovered && mostNeeded > bestNeed))
+                                   {
+                                       target      = center;
+                                       bestCovered = covered;
+                                       bestNeed    = mostNeeded;
+                                   }
+                               });
+    if (bestCovered < 2)
+    {
+        return std::nullopt;
+    }
+
+    Maybe<SpellID> selected;
+    for (size_t i = 0; i < curagas.size(); ++i)
+    {
+        if (ready[i])
+        {
+            selected = curagas[i].first;
+            if (curagas[i].second >= bestNeed)
+            {
+                break;
+            }
+        }
+    }
+
+    return selected;
 }
 
 auto IsRaiseRecoveryGambit(const Gambit_t& gambit) -> bool
@@ -553,7 +833,7 @@ auto CGambitsContainer::Tick(timer::time_point tick, bool raiseRecoveryOnly, boo
         std::vector<Maybe<SpellID>> resolvedSpells(gambit.actions.size(), std::nullopt);
 
         // Helper to resolve a spell action to a valid SpellID if possible.
-        auto ResolveMA = [&](const Action_t& action, CBattleEntity* resolvedTarget) -> Maybe<SpellID>
+        auto ResolveMA = [&](const Action_t& action, CBattleEntity*& resolvedTarget) -> Maybe<SpellID>
         {
             if (action.select == G_SELECT::SPECIFIC)
             {
@@ -566,6 +846,18 @@ auto CGambitsContainer::Tick(timer::time_point tick, bool raiseRecoveryOnly, boo
             else if (action.select == G_SELECT::IROHA_CURE)
             {
                 return targetType == G_TARGET::PARTY ? ResolveIrohaEmergencyCure(POwner, resolvedTarget) : std::nullopt;
+            }
+            else if (action.select == G_SELECT::IROHA_CURAGA)
+            {
+                return targetType == G_TARGET::SELF && gambit.actions.size() == 1 ? ResolveIrohaCuraga(POwner, resolvedTarget) : std::nullopt;
+            }
+            else if (action.select == G_SELECT::IROHA_ESUNA)
+            {
+                return targetType == G_TARGET::SELF && gambit.actions.size() == 1 ? ResolveIrohaEsuna(POwner) : std::nullopt;
+            }
+            else if (action.select == G_SELECT::VAL_BANISHGA)
+            {
+                return targetType == G_TARGET::TARGET && gambit.actions.size() == 1 ? Maybe<SpellID>{ SpellID::Banishga } : std::nullopt;
             }
             else if (action.select == G_SELECT::LOWEST)
             {
@@ -843,7 +1135,9 @@ auto CGambitsContainer::Tick(timer::time_point tick, bool raiseRecoveryOnly, boo
                 // Use the pre resolved spell if present, otherwise fall back
                 if (resolvedSpells[i].has_value())
                 {
-                    const bool started = controller->Cast(target->entityId(), resolvedSpells[i].value());
+                    const bool started = action.select == G_SELECT::VAL_BANISHGA
+                                             ? controller->CastValaineralBanishga(target->entityId())
+                                             : controller->Cast(target->entityId(), resolvedSpells[i].value());
                     executedAnyAction  = !requireStarted || started;
                 }
                 else

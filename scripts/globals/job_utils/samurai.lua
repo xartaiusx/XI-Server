@@ -137,14 +137,24 @@ xi.job_utils.samurai.useHasso = function(player, target, ability)
 end
 
 xi.job_utils.samurai.useMeditate = function(player, target, ability)
-    local amount   = 12
-    local duration = 15 + player:getMod(xi.mod.MEDITATE_DURATION)
+    local amount        = 12
+    local jobPointBonus = 0
+    local duration      = 15 + player:getMod(xi.mod.MEDITATE_DURATION)
 
     if player:getMainJob() == xi.job.SAM then
-        amount = 20 + player:getJobPointLevel(xi.jp.MEDITATE_EFFECT) * 5
+        local bonus = player:getJobPointLevel(xi.jp.MEDITATE_EFFECT) * 5
+        amount = 20 + bonus
+        if
+            player:isDevelopedTrust() and
+            player:getTrustID() == xi.magic.spell.IROHA_II
+        then
+            -- Status power uses legacy tenths. The developed JP bonus is already in TP.
+            amount = 20
+            jobPointBonus = bonus
+        end
     end
 
-    player:addStatusEffect(xi.effect.MEDITATE, { power = amount, duration = duration, origin = player, tick = 3, icon = 0 })
+    player:addStatusEffect(xi.effect.MEDITATE, { power = amount, subPower = jobPointBonus, duration = duration, origin = player, tick = 3, icon = 0 })
 
     return xi.effect.MEDITATE
 end

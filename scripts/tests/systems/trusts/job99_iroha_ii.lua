@@ -601,6 +601,166 @@ describe('Iroha II developed jobs', function()
             assert(chain:getTier() == 3 and chain:getPower() == xi.skillchainType.LIGHT)
         end)
 
+        it('proves native Iroha Meditate grants five TP per developed job point per tick', function()
+            local ability = xi.jobAbility.MEDITATE
+            local recast = GetAbility(ability):getRecastID()
+            assert(iroha:isDevelopedTrust() and iroha:getJobPointLevel(xi.jp.MEDITATE_EFFECT) == 20)
+            xi.test.world:setSetting('map.TRUST_TP_MULTIPLIER', 1.0)
+            iroha:setMod(xi.mod.REGAIN, 0)
+            iroha:setTP(0)
+            assert(owner.actions:useTrustAbility(iroha, iroha, ability))
+            xi.test.world:tickEntity(iroha)
+            for _ = 1, 6 do
+                if iroha:hasStatusEffect(xi.effect.MEDITATE) then
+                    break
+                end
+
+                xi.test.world:skipTime(1)
+            end
+
+            assert(iroha:hasStatusEffect(xi.effect.MEDITATE))
+            assert(iroha:hasRecast(xi.recast.ABILITY, recast))
+            local mod = iroha:getMod(xi.mod.REGAIN)
+            local before = iroha:getTP()
+            for _ = 1, 6 do
+                xi.test.world:skipTime(1)
+                if iroha:getTP() > before then
+                    break
+                end
+            end
+
+            local gained = iroha:getTP() - before
+            assert(mod == 300 and gained == 300, string.format('expected 300 TP per tick, regain mod %d, observed gain %d', mod, gained))
+            iroha:delStatusEffect(xi.effect.MEDITATE)
+            assert(iroha:getMod(xi.mod.REGAIN) == 0)
+            local after = iroha:getTP()
+            xi.test.world:skipTime(3)
+            assert(iroha:getTP() == after)
+        end)
+
+        local function preparePolearmAbility(ability, effect, tp)
+            assert(iroha:isDevelopedTrust() and iroha:isWeaponTwoHanded())
+            assert(iroha:getWeaponSkillType(xi.slot.MAIN) == xi.skill.POLEARM)
+            iroha:setMod(xi.mod.TP_BONUS, 0)
+            iroha:setMod(xi.mod.SAVETP, 0)
+            iroha:setMod(xi.mod.CONSERVE_TP, 0)
+            iroha:setMod(xi.mod.REGAIN, 0)
+            iroha:setTP(tp)
+
+            local recast = GetAbility(ability):getRecastID()
+            assert(not iroha:hasRecast(xi.recast.ABILITY, recast))
+            assert(owner.actions:useTrustAbility(iroha, iroha, ability))
+            xi.test.world:tickEntity(iroha)
+            xi.test.world:skipTime(3)
+            assert(iroha:hasStatusEffect(effect))
+            assert(iroha:hasRecast(xi.recast.ABILITY, recast))
+            assert(iroha:getTP() == tp)
+        end
+
+        local function completePreparedPolearmSkill()
+            stub('xi.combat.physicalHitRate.getPhysicalHitRate', 1)
+            stub('xi.combat.physical.calculateMeleePDIF', 3)
+            stub('xi.combat.physical.isParried', false)
+            stub('xi.combat.physical.isGuarded', false)
+            stub('xi.combat.physical.isBlocked', false)
+            local userId = iroha:getID()
+            local targetId = mob:getID()
+            local skillId = xi.weaponskill.LEG_SWEEP
+            local invocation = spy('xi.weaponskills.doPhysicalWeaponskill')
+            local finish
+            iroha:addListener('WEAPONSKILL_USE', 'IROHA_PREPARED_POLEARM', function(actor, target, skill, spentTP, action, damage)
+                assert(not finish and actor:getID() == userId and target:getID() == targetId)
+                assert(skill:getID() == skillId and action:getCategory() == xi.action.category.WEAPONSKILL_FINISH)
+                finish = { spent = spentTP, damage = damage }
+            end)
+
+            local hp = mob:getHP()
+            assert(owner.actions:useTrustWeaponskill(iroha, mob, skillId))
+            for _ = 1, 8 do
+                xi.test.world:skipTime(1)
+                if finish then
+                    break
+                end
+            end
+
+            iroha:removeListener('IROHA_PREPARED_POLEARM')
+            assert(finish and finish.damage > 0 and hp - mob:getHP() == finish.damage)
+            invocation:called(1)
+            assert(invocation.calls[1].args[3] == skillId)
+            finish.effective = invocation.calls[1].args[5]
+
+            return finish
+        end
+
+        it('proves native Iroha Sekkanoki spends and scales one polearm skill at 1000 TP', function()
+            preparePolearmAbility(xi.jobAbility.SEKKANOKI, xi.effect.SEKKANOKI, 2400)
+
+            local finish = completePreparedPolearmSkill()
+            assert(finish.spent == 1000 and finish.effective == 1000)
+            local returnedTp = xi.combat.tp.getSingleMeleeHitTPReturn(iroha, false)
+            assert(returnedTp > 0 and iroha:getTP() == 1400 + returnedTp)
+            assert(not iroha:hasStatusEffect(xi.effect.SEKKANOKI))
+        end)
+
+        it('proves native Iroha Hagakure applies its rank 20 TP bonus and refund', function()
+            assert(iroha:getJobPointLevel(xi.jp.HAGAKURE_EFFECT) == 20)
+            preparePolearmAbility(xi.jobAbility.HAGAKURE, xi.effect.HAGAKURE, 1000)
+            assert(iroha:getMod(xi.mod.TP_BONUS) == 1200 and iroha:getMod(xi.mod.SAVETP) == 400)
+
+            local finish = completePreparedPolearmSkill()
+            assert(finish.spent == 1000 and finish.effective == 2200)
+            assert(iroha:getTP() == 400 and not iroha:hasStatusEffect(xi.effect.HAGAKURE))
+            assert(iroha:getMod(xi.mod.TP_BONUS) == 0 and iroha:getMod(xi.mod.SAVETP) == 0)
+        end)
+
+        it('proves native Iroha Sengikori marks a landed polearm opener', function()
+            assert(not mob:hasStatusEffect(xi.effect.SKILLCHAIN))
+            assert(mob:getMod(xi.mod.SENGIKORI_SC_DMG_DEBUFF) == 0)
+            preparePolearmAbility(xi.jobAbility.SENGIKORI, xi.effect.SENGIKORI, 1000)
+            local power = 25 + iroha:getMod(xi.mod.SENGIKORI_BONUS)
+
+            completePreparedPolearmSkill()
+            assert(not iroha:hasStatusEffect(xi.effect.SENGIKORI))
+            assert(mob:getMod(xi.mod.SENGIKORI_SC_DMG_DEBUFF) == power)
+        end)
+
+        it('proves native Iroha Konzen-ittai applies Chainbound and recast', function()
+            local ability = xi.jobAbility.KONZEN_ITTAI
+            local recast = GetAbility(ability):getRecastID()
+            assert(not mob:hasStatusEffect(xi.effect.CHAINBOUND) and not mob:hasStatusEffect(xi.effect.SKILLCHAIN))
+            assert(owner.actions:useTrustAbility(iroha, mob, ability))
+            xi.test.world:tickEntity(iroha)
+            xi.test.world:skipTime(3)
+
+            local effect = assert(mob:getStatusEffect(xi.effect.CHAINBOUND))
+            assert(effect:getPower() == 2 and effect:getSubPower() == 1 and effect:getDuration() == 10000)
+            assert(iroha:hasRecast(xi.recast.ABILITY, recast))
+            xi.test.world:skipTime(11)
+            assert(not mob:hasStatusEffect(xi.effect.CHAINBOUND))
+        end)
+
+        it('proves native Iroha Shikikoyo shares only excess TP with the owner', function()
+            local ability = xi.jobAbility.SHIKIKOYO
+            local recast = GetAbility(ability):getRecastID()
+            iroha:setMod(xi.mod.REGAIN, 0)
+            owner:setMod(xi.mod.REGAIN, 0)
+            iroha:setTP(900)
+            owner:setTP(500)
+            assert(iroha:getMerit(xi.merit.SHIKIKOYO) == 12)
+            assert(not owner.actions:useTrustAbility(iroha, owner, ability))
+            assert(not iroha:hasRecast(xi.recast.ABILITY, recast))
+            assert(iroha:getTP() == 900 and owner:getTP() == 500)
+
+            iroha:setTP(1900)
+            assert(not owner.actions:useTrustAbility(iroha, iroha, ability))
+            assert(not iroha:hasRecast(xi.recast.ABILITY, recast))
+            assert(owner.actions:useTrustAbility(iroha, owner, ability))
+            xi.test.world:tickEntity(iroha)
+            xi.test.world:skipTime(3)
+            assert(iroha:getTP() == 1000 and owner:getTP() == 1400)
+            assert(iroha:hasRecast(xi.recast.ABILITY, recast))
+        end)
+
         describe('Iroha II Meikyo Shisui TP spending', function()
             local function useMeikyo()
                 assert(iroha:isDevelopedTrust() and iroha:getWeaponSkillType(xi.slot.MAIN) == xi.skill.POLEARM)

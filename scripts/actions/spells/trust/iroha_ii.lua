@@ -44,6 +44,12 @@ local function addGambits(mob)
     end
 
     for _, cleanse in ipairs(cleanses) do
+        if cleanse[1] == xi.effect.PARALYSIS then
+            -- Preserve a last affordable urgent Cure ahead of group cleansing.
+            mob:addGambit(ai.t.PARTY, { { ai.c.HPP_LT, 40 }, { ai.c.HP_MISSING, 60 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.CURE_II })
+            mob:addGambit(ai.t.SELF, { ai.c.ALWAYS, 0 }, { ai.r.MA, ai.s.IROHA_ESUNA, 0 })
+        end
+
         -- Higher-priority heals and cleanses run before this optional setup.
         if cleanse[1] == xi.effect.BLINDNESS then
             mob:addGambit(ai.t.PARTY, {
@@ -63,9 +69,15 @@ local function addGambits(mob)
     end
 
     mob:addGambit(ai.t.PARTY, { ai.c.STATUS_FLAG, xi.effectFlag.ERASABLE }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.ERASE })
+    mob:addGambit(ai.t.SELF, { ai.c.ALWAYS, 0 }, { ai.r.MA, ai.s.IROHA_CURAGA, 0 })
     mob:addGambit(ai.t.PARTY, { { ai.c.HPP_LT, 65 }, { ai.c.HP_MISSING, 150 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.CURE_III })
     mob:addGambit(ai.t.PARTY, { { ai.c.HPP_LT, 55 }, { ai.c.HP_MISSING, 60 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.CURE_II })
     mob:addGambit(ai.t.PARTY, { ai.c.HPP_LT, 40 }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.CURE })
+
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.CASTING_ELE_MA_AOE, 0 },
+        { ai.c.NOT_STATUS, xi.effect.STUN },
+    }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.BLADE_BASH })
 
     mob:addGambit(ai.t.SELF, { { ai.c.HAS_TOP_ENMITY, 0 }, { ai.c.NOT_STATUS, xi.effect.SEIGAN } }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.SEIGAN })
     mob:addGambit(ai.t.SELF, { { ai.c.HAS_TOP_ENMITY, 0 }, { ai.c.NOT_STATUS, xi.effect.THIRD_EYE } }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.THIRD_EYE })
@@ -82,10 +94,32 @@ local function addGambits(mob)
         { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.HAMANOHA },
     }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.HAMANOHA })
 
+    -- Reserve Silence for targets showing elemental magic after urgent support and Samurai actions.
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.CASTING_ELEMENT_MA, 0 },
+        { ai.c.NOT_STATUS, xi.effect.SILENCE },
+        { ai.c.NOT_STATUS, xi.effect.STUN },
+        { ai.c.CASTER_MPP_GTE, 55 },
+    }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.SILENCE })
+
+    -- Slow later casts when Silence is unavailable, while leaving skillchain windows clear.
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.CASTING_ELEMENT_MA, 0 },
+        { ai.c.NOT_SC_AVAILABLE, 0 },
+        { ai.c.NOT_STATUS, xi.effect.ADDLE },
+        { ai.c.NOT_STATUS, xi.effect.SILENCE },
+        { ai.c.NOT_STATUS, xi.effect.STUN },
+        { ai.c.CASTER_MPP_GTE, 65 },
+    }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.ADDLE })
+
     mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 40 }, { ai.c.NOT_STATUS, xi.effect.AFFLATUS_SOLACE }, { ai.c.NOT_STATUS, xi.effect.AFFLATUS_MISERY } }, { ai.r.JA, ai.s.SPECIFIC, xi.ja.AFFLATUS_SOLACE })
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.PROTECT }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.PROTECTRA_V }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.PARTY_DEFENSE_MISSING, xi.effect.SHELL }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.SHELLRA_V }, 15)
+    -- Cover allies whose missing defenses are outside the area cast.
+    mob:addGambit(ai.t.PARTY, { { ai.c.NOT_STATUS, xi.effect.PROTECT }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.PROTECT }, 15)
+    mob:addGambit(ai.t.PARTY, { { ai.c.NOT_STATUS, xi.effect.SHELL }, { ai.c.CASTER_MPP_GTE, 70 } }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.SHELL }, 15)
     mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 85 }, { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.RERAISE } }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.RERAISE_IV })
+    mob:addGambit(ai.t.SELF, { { ai.c.MPP_GTE, 85 }, { ai.c.NOT_STATUS, xi.effect.RERAISE } }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.RERAISE })
     -- Treat a stable party member's sustained damage without spending the emergency MP reserve.
     mob:addGambit(ai.t.PARTY, {
         { ai.c.HPP_GTE, 65 },
@@ -99,6 +133,25 @@ local function addGambits(mob)
         { ai.c.MPP_GTE, 55 },
         { ai.c.STATUS_MISSING_OR_EXPIRING, xi.effect.AUSPICE },
     }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.AUSPICE })
+
+    -- Haste I is optional melee support. Active Haste may be a stronger allied buff.
+    mob:addGambit(ai.t.MELEE, {
+        { ai.c.NOT_HAS_TOP_ENMITY, 0 },
+        { ai.c.CASTER_HPP_GTE, 65 },
+        { ai.c.CASTER_MPP_GTE, 65 },
+        { ai.c.NOT_STATUS, xi.effect.HASTE },
+        { ai.c.NOT_STATUS, xi.effect.FLURRY_II },
+    }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.HASTE })
+
+    -- Protect a subsequent cast when a healthy Samurai is taking tank pressure.
+    mob:addGambit(ai.t.SELF, {
+        { ai.c.HAS_TOP_ENMITY, 0 },
+        { ai.c.HPP_GTE, 65 },
+        { ai.c.HPP_LT, 90 },
+        { ai.c.MPP_GTE, 65 },
+        { ai.c.TP_LT, 1000 },
+        { ai.c.NOT_STATUS, xi.effect.AQUAVEIL },
+    }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.AQUAVEIL }, 120)
 
     mob:setTrustTPSkillSettings(ai.tp.CLOSER_UNTIL_TP, ai.s.HIGHEST, 3000)
 end

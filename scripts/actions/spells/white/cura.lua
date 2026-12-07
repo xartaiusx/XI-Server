@@ -105,7 +105,7 @@ spellObject.onSpellCast = function(caster, target, spell)
     --Applying server mods
     final = final * xi.settings.main.CURE_POWER
 
-    target:addHP(final)
+    local recovered = target:addHP(final)
 
     target:wakeUp()
 
@@ -121,6 +121,13 @@ spellObject.onSpellCast = function(caster, target, spell)
     local mpBonusPercent = (final * caster:getMod(xi.mod.CURE2MP_PERCENT)) / 100
     if mpBonusPercent > 0 then
         caster:addMP(mpBonusPercent)
+    end
+
+    if
+        caster:isDevelopedTrust() and
+        caster:getTrustID() == xi.magic.spell.IROHA_II
+    then
+        return recovered
     end
 
     return final

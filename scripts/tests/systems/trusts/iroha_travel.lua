@@ -30,6 +30,15 @@ describe('Ordinary Iroha II travel', function()
     local started = 'Iroha II has started the requested travel spell.'
     ---@type CClientEntityPair
     local owner
+    local combatTargetId
+
+    after_each(function()
+        if combatTargetId then
+            DespawnMob(combatTargetId)
+            xi.test.world:skipTime(1)
+            combatTargetId = nil
+        end
+    end)
 
     local function requestByPartyChat(player, text)
         -- 0x0B5 GP_CLI_COMMAND_CHAT_STD, including its four-byte header.
@@ -226,8 +235,26 @@ describe('Ordinary Iroha II travel', function()
         assert(owner:requestIrohaTravel('holla') ~= started)
         owner:delStatusEffect(xi.effect.STUN)
 
-        local mob = owner.entities:get('Forest_Hare')
-        assert(mob and mob:isAlive())
+        local mob = assert(owner:getZone():insertDynamicEntity({
+            objtype              = xi.objType.MOB,
+            name                 = 'Iroha_Travel_Combat_Gate',
+            groupId              = 5,
+            groupZoneId          = 154,
+            minLevel             = 99,
+            maxLevel             = 99,
+            respawn              = 0,
+            releaseIdOnDisappear = true,
+        }))
+        combatTargetId = mob:getID()
+        SpawnMob(combatTargetId)
+        mob:setAggressive(false)
+        mob:setAutoAttackEnabled(false)
+        mob:setMagicCastingEnabled(false)
+        mob:setMobAbilityEnabled(false)
+        mob:setMobMod(xi.mobMod.NO_MOVE, 1)
+        mob:setMobMod(xi.mobMod.NO_DESPAWN, 1)
+        mob:setPos(owner:getXPos(), owner:getYPos(), owner:getZPos() + 2)
+        assert(mob:isAlive() and owner.entities:moveTo(mob))
         owner:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos())
         iroha:setPos(owner:getXPos(), owner:getYPos(), owner:getZPos() + 2)
         owner.actions:engage(mob)

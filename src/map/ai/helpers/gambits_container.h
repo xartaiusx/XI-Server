@@ -154,6 +154,9 @@ enum class G_SELECT : uint16
     RUNE_DAY            = 18,
     RANDOM_ANIMATION    = 19,
     IROHA_CURE          = 20,
+    IROHA_CURAGA        = 21,
+    VAL_BANISHGA        = 22,
+    IROHA_ESUNA         = 23,
 };
 
 enum class G_TP_TRIGGER : uint16
