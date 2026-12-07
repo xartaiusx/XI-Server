@@ -2943,7 +2943,7 @@ describe('Ordinary Trust engagement', function()
             iroha:setMod(mod, 0)
         end
 
-        local spell = GetSpell(spellId)
+        local spell = assert(GetSpell(spellId), 'Cura fixture spell must exist')
         assert(iroha:isDevelopedTrust() and iroha:getMP() == 70 and spell:getMPCost() == cost)
         assert(not iroha:hasRecast(xi.recast.MAGIC, spellId))
         assert(iroha:checkDistance(owner) < spell:getRadius() and iroha:checkDistance(val) < spell:getRadius())
