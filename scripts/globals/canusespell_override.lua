@@ -137,6 +137,16 @@ xi.spells.canUseSpellOverride = function(player, spell)
     local spellID        = spell:getID()
     local jobPointsSpent = player:getSpentJobPoints()
 
+    -- The native cast checks call this at both admission and completion.
+    if spellID == xi.magic.spell.IMPACT and job ~= xi.job.MON then
+        local body = player:getEquipID(xi.slot.BODY)
+        local hasImpactCloak = body == xi.item.TWILIGHT_CLOAK or body == xi.item.CREPUSCULAR_CLOAK
+
+        if not hasImpactCloak or player:getEquipID(xi.slot.HEAD) ~= 0 then
+            return false, true, true
+        end
+    end
+
     local jobPointCostForSpell = getSpellJobPointCostForJob(job, spellID)
     local rdmGift = getSpellJobPointCostForJob(xi.job.RDM, spellID) ~= -1
     local drkGift = spellID == xi.magic.spell.DRAIN_III
