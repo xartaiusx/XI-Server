@@ -34,6 +34,7 @@
 #include "enmity_container.h"
 #include "entities/char_entity.h"
 #include "enums/msg_basic.h"
+#include "instance.h"
 #include "lua/luautils.h"
 #include "packets/entity_set_name.h"
 #include "packets/s2c/0x028_battle2.h"
@@ -151,11 +152,12 @@ void CTrustEntity::SyncRecoveryView()
         return;
     }
 
-    loc.zone->ForEachCharInstance(this, [this](CCharEntity* observer)
+    auto* zoneEntities = PInstance ? static_cast<CZoneEntities*>(PInstance) : loc.zone->GetZoneEntities();
+    loc.zone->ForEachCharInstance(this, [this, zoneEntities](CCharEntity* observer)
                                   {
                                       if (observer->loc.zone == loc.zone && observer->PInstance == PInstance)
                                       {
-                                          loc.zone->SpawnTRUSTs(observer);
+                                          zoneEntities->SyncTrustVisibility(observer, this);
                                       }
                                   });
 }
