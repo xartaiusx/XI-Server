@@ -318,11 +318,70 @@ local function cardinalChantBonus(actor, target, direction, spellId, skillType)
     return chantBonus
 end
 
+local miseryBanishScaling =
+{
+    [xi.magic.spell.BANISH]      = 1,
+    [xi.magic.spell.BANISH_II]   = 1.5,
+    [xi.magic.spell.BANISH_III]  = 2,
+    [xi.magic.spell.BANISHGA]    = 1.5,
+    [xi.magic.spell.BANISHGA_II] = 2,
+}
+
+-- Recorded retail sample points for the level-99 pilot's Banish damage curve.
+-- Interpolate between reported points and floor after applying the spell tier.
+-- https://wiki.ffo.jp/html_2006/1963.html
+local miseryBanishCurve =
+{
+    {  90,  20 },
+    { 105,  25 },
+    { 120,  35 },
+    { 135,  50 },
+    { 150,  70 },
+    { 180, 120 },
+    { 195, 150 },
+}
+
+local miseryBanishBonusVar = 'IrohaBanishMiseryBonus'
+
+xi.spells.damage.prepareIrohaMiseryBanish = function(caster, spell)
+    local scaling = miseryBanishScaling[spell:getID()]
+    if not scaling then
+        return
+    end
+
+    -- Native precast runs once at resolution, before dispatching any recipients.
+    caster:setLocalVar(miseryBanishBonusVar, 0)
+    if not caster:hasStatusEffect(xi.effect.AFFLATUS_MISERY) then
+        return
+    end
+
+    local hit = caster:getMod(xi.mod.AFFLATUS_MISERY)
+    if hit <= 0 then
+        return
+    end
+
+    caster:setMod(xi.mod.AFFLATUS_MISERY, 0)
+
+    local previousHit = 0
+    local previousBonus = 0
+    local baseBonus = miseryBanishCurve[#miseryBanishCurve][2]
+    for _, point in ipairs(miseryBanishCurve) do
+        local nextHit, nextBonus = point[1], point[2]
+        if hit <= nextHit then
+            baseBonus = previousBonus + (hit - previousHit) * (nextBonus - previousBonus) / (nextHit - previousHit)
+            break
+        end
+
+        previousHit, previousBonus = nextHit, nextBonus
+    end
+
+    caster:setLocalVar(miseryBanishBonusVar, math.floor(baseBonus * scaling))
+end
+
 -- Afflatus Misery job points add flat Banish damage before resistance and later multipliers.
 local function getAfflatusMiseryBanishBonus(caster, spellId)
     if
-        (spellId == xi.magic.spell.BANISH or spellId == xi.magic.spell.BANISH_II or spellId == xi.magic.spell.BANISH_III or
-            spellId == xi.magic.spell.BANISHGA or spellId == xi.magic.spell.BANISHGA_II) and
+        miseryBanishScaling[spellId] and
         caster:isDevelopedTrust() and
         caster:getTrustID() == xi.magic.spell.IROHA_II and
         caster:hasStatusEffect(xi.effect.AFFLATUS_MISERY)
@@ -336,7 +395,7 @@ end
 -----------------------------------
 -- Basic Functions
 -----------------------------------
-xi.spells.damage.calculateBaseDamage = function(caster, target, spellId, spellGroup, skillType, statUsed)
+xi.spells.damage.calculateBaseDamage = function(caster, target, spellId, spellGroup, skillType, statUsed, castBaseBonus)
     local spellDamage  = 0 -- The variable we want to calculate
     local useNewSystem = false -- Default to old.
 
@@ -446,7 +505,7 @@ xi.spells.damage.calculateBaseDamage = function(caster, target, spellId, spellGr
         baseSpellDamageBonus = baseSpellDamageBonus + caster:getJobPointLevel(xi.jp.DIVINE_EMBLEM_EFFECT) * 2
     end
 
-    baseSpellDamageBonus = baseSpellDamageBonus + getAfflatusMiseryBanishBonus(caster, spellId)
+    baseSpellDamageBonus = baseSpellDamageBonus + getAfflatusMiseryBanishBonus(caster, spellId) + (castBaseBonus or 0)
 
     -- Bonus to spell base damage from gear.
     baseSpellDamageBonus = baseSpellDamageBonus + caster:getMod(xi.mod.MAGIC_DAMAGE)
@@ -1152,8 +1211,17 @@ xi.spells.damage.useDamageSpell = function(caster, target, spell)
         bonusMacc      = xi.spells.damage.pTable[spellId][column.BONUS_MACC] + cardinalChantBonus(caster, target, xi.direction.SOUTH, spellId, skillType),
     }
 
+    local castBaseBonus = 0
+    if
+        miseryBanishScaling[spellId] and
+        caster:isDevelopedTrust() and
+        caster:getTrustID() == xi.magic.spell.IROHA_II
+    then
+        castBaseBonus = caster:getLocalVar(miseryBanishBonusVar)
+    end
+
     -- Calculate base damage and the rest of damage multipliers.
-    local spellDamage                 = xi.spells.damage.calculateBaseDamage(caster, target, spellId, spellGroup, skillType, statUsed)
+    local spellDamage                 = xi.spells.damage.calculateBaseDamage(caster, target, spellId, spellGroup, skillType, statUsed, castBaseBonus)
     local multipleTargetReduction     = xi.spells.damage.calculateMTDR(caster, spell)
     local elementalStaffBonus         = xi.spells.damage.calculateElementalStaffBonus(caster, spellElement)
     local elementalAffinityBonus      = xi.spells.damage.calculateElementalAffinityBonus(caster, spellElement)
