@@ -118,6 +118,7 @@ enum class G_CONDITION : uint16
     IROHA_RECOVERY                    = 50,
     MB_ELEMENT_AVAILABLE              = 51,
     PARTY_DEFENSE_MISSING             = 52,
+    CASTER_TP_LT                      = 53,
 };
 
 enum class G_REACTION : uint16
