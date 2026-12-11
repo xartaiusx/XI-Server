@@ -110,6 +110,7 @@ ai.condition =
     IROHA_RECOVERY                    = 50,
     MB_ELEMENT_AVAILABLE             = 51,
     PARTY_DEFENSE_MISSING            = 52,
+    CASTER_TP_LT                     = 53,
 }
 ai.c = ai.condition
 

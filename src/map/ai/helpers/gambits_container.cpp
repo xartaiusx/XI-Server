@@ -1700,6 +1700,11 @@ auto CGambitsContainer::CheckTrigger(const CBattleEntity* triggerTarget, const G
                 predicateResults.push_back(POwner->StatusEffectContainer->HasStatusEffectByFlag(static_cast<xi::StatusEffectFlag>(predicate.condition_arg)));
                 continue;
             }
+            case G_CONDITION::CASTER_TP_LT:
+            {
+                predicateResults.push_back(POwner->health.tp < static_cast<int16>(predicate.condition_arg));
+                continue;
+            }
             case G_CONDITION::TP_LT:
             {
                 predicateResults.push_back(triggerTarget->health.tp < (int16)predicate.condition_arg);

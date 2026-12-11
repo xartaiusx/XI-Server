@@ -160,6 +160,19 @@ local function addGambits(mob)
         { ai.c.NOT_STATUS, xi.effect.AQUAVEIL },
     }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.AQUAVEIL }, 120)
 
+    -- Spend spare MP against vulnerable undead after recovery and Samurai actions.
+    -- An available skillchain or enough TP for a weapon skill takes priority.
+    mob:addGambit(ai.t.TARGET, {
+        { ai.c.IS_ECOSYSTEM, xi.ecosystem.UNDEAD },
+        { ai.c.CASTER_HPP_GTE, 65 },
+        { ai.c.CASTER_MPP_GTE, 75 },
+        { ai.c.CASTER_TP_LT, 1000 },
+        { ai.c.NOT_SC_AVAILABLE, 0 },
+        { ai.c.NOT_STATUS, xi.effect.SLEEP_I },
+        { ai.c.NOT_STATUS, xi.effect.SLEEP_II },
+        { ai.c.NOT_STATUS, xi.effect.LULLABY },
+    }, { ai.r.MA, ai.s.HIGHEST, xi.magic.spellFamily.BANISH }, 15)
+
     mob:setTrustTPSkillSettings(ai.tp.CLOSER_UNTIL_TP, ai.s.HIGHEST, 3000)
 end
 
