@@ -136,6 +136,114 @@ describe('Iroha II native merit consumers', function()
         assert(neutral.tp == math.floor(baseTP * (1 + store / 100)) and neutral.tp < rear.tp)
     end)
 
+    local function banishTarget(owner, offset)
+        local mob = assert(owner:getZone():insertDynamicEntity({
+            objtype              = xi.objType.MOB,
+            name                 = 'Iroha_Misery_Banish',
+            groupId              = 5,
+            groupZoneId          = 154,
+            minLevel             = 99,
+            maxLevel             = 99,
+            respawn              = 0,
+            releaseIdOnDisappear = true,
+        }))
+        local targetId = mob:getID()
+        targets[#targets + 1] = targetId
+        SpawnMob(targetId)
+        mob:setAggressive(false)
+        mob:setAutoAttackEnabled(false)
+        mob:setRangedAttackEnabled(false)
+        mob:setMagicCastingEnabled(false)
+        mob:setMobAbilityEnabled(false)
+        mob:setMobMod(xi.mobMod.NO_MOVE, 1)
+        mob:setMobMod(xi.mobMod.NO_REST, 1)
+        mob:setDropID(0)
+        mob:setMaxHP(1000000)
+        mob:setHP(1000000)
+        mob:setUnkillable(true)
+        mob:setPos(owner:getXPos() + offset, owner:getYPos(), owner:getZPos() + 2)
+        return mob
+    end
+
+    local function banishContext(owner, iroha, spellId)
+        local id = spellId or xi.magic.spell.BANISH
+        local mob = banishTarget(owner, 0)
+        local targetId = mob:getID()
+        local secondary
+        if id == xi.magic.spell.BANISHGA then
+            secondary = banishTarget(owner, 1)
+            secondary:updateEnmity(owner)
+        end
+
+        iroha:setMobMod(xi.mobMod.NO_MOVE, 1)
+        iroha:setMod(xi.mod.REFRESH, 0)
+        iroha:setMod(xi.mod.MAGIC_CRITHITRATE, 0)
+        assert(iroha:addStatusEffect(xi.effect.DECOY_SHOT, {
+            duration = 120,
+            flag     = xi.effectFlag.NO_REST,
+            origin   = iroha,
+            silent   = true,
+        }))
+        assert(iroha:hasStatusEffectByFlag(xi.effectFlag.NO_REST))
+
+        -- The hostile cast guard requires this real native battle target throughout both samples.
+        local x, y, z = owner:getXPos(), owner:getYPos(), owner:getZPos()
+        owner.actions:engage(mob)
+        owner:lookAt(2 * x - mob:getXPos(), y, 2 * z - mob:getZPos())
+        mob:updateEnmity(owner)
+        iroha:engage(mob:getTargID())
+
+        -- Hold damage multipliers constant while retaining native spell completion and resources.
+        stub('xi.combat.magicHitRate.calculateResistRate', 0.5)
+        stub('xi.spells.damage.calculateDayAndWeather', 1)
+        stub('xi.spells.damage.calculateMagicCriticalMultiplier', 1)
+        local mpCost = GetSpell(id):getMPCost()
+        local function cast(duringCast)
+            local ownerTarget, trustTarget = owner:getTarget(), iroha:getTarget()
+            assert(owner:isEngaged() and ownerTarget and ownerTarget:getID() == targetId and not owner:isFacing(mob),
+                'owner must retain the native battle target without swinging at the fixture')
+            assert(iroha:isEngaged() and trustTarget and trustTarget:getID() == targetId,
+                'Iroha must retain the exact native hostile casting target')
+
+            local completion
+            local hp, mp = mob:getHP(), iroha:getMP()
+            local secondaryHP = secondary and secondary:getHP() or 0
+            iroha:addListener('MAGIC_USE', 'IROHA_MISERY_BANISH', function(actor, recipient, spell, action)
+                assert(not completion and actor:getID() == iroha:getID() and recipient:getID() == targetId and spell:getID() == id)
+                assert(action:getCategory() == xi.action.category.MAGIC_FINISH)
+                completion =
+                {
+                    damage          = action:getParam(targetId),
+                    secondaryDamage = secondary and action:getParam(secondary:getID()) or 0,
+                    hp              = recipient:getHP(),
+                    mp              = actor:getMP(),
+                    recast          = actor:hasRecast(xi.recast.MAGIC, id),
+                }
+            end)
+
+            assert(owner.actions:useTrustSpell(iroha, mob, id))
+            xi.test.world:tickEntity(iroha)
+            if duringCast then
+                assert(not completion)
+                duringCast()
+            end
+
+            xi.test.world:skipTime(4)
+            iroha:removeListener('IROHA_MISERY_BANISH')
+            local result = assert(completion, 'native Banish must complete')
+            assert(result.damage > 0 and result.hp == hp - result.damage)
+            assert(result.mp == mp - mpCost and result.recast)
+            if secondary then
+                local splashDamage = assert(result.secondaryDamage)
+                assert(splashDamage > 0 and secondary:getHP() == secondaryHP - splashDamage)
+            end
+
+            return result.damage, result.secondaryDamage
+        end
+
+        return cast, id
+    end
+
     it('adds Afflatus Misery job points only to developed Iroha II Banish magic damage', function()
         local owner, iroha = spawn(xi.job.WHM)
         owner:masterJob()
@@ -174,85 +282,7 @@ describe('Iroha II native merit consumers', function()
             assert(baseDamage(control, xi.magic.spell.BANISH) == damageBefore)
         end
 
-        local mob = assert(owner:getZone():insertDynamicEntity({
-            objtype              = xi.objType.MOB,
-            name                 = 'Iroha_Misery_Banish',
-            groupId              = 5,
-            groupZoneId          = 154,
-            minLevel             = 99,
-            maxLevel             = 99,
-            respawn              = 0,
-            releaseIdOnDisappear = true,
-        }))
-        local targetId = mob:getID()
-        targets[#targets + 1] = targetId
-        SpawnMob(targetId)
-        mob:setAggressive(false)
-        mob:setAutoAttackEnabled(false)
-        mob:setRangedAttackEnabled(false)
-        mob:setMagicCastingEnabled(false)
-        mob:setMobAbilityEnabled(false)
-        mob:setMobMod(xi.mobMod.NO_MOVE, 1)
-        mob:setMobMod(xi.mobMod.NO_REST, 1)
-        mob:setDropID(0)
-        mob:setMaxHP(1000000)
-        mob:setHP(1000000)
-        mob:setUnkillable(true)
-        mob:setPos(owner:getXPos(), owner:getYPos(), owner:getZPos() + 2)
-        iroha:setMobMod(xi.mobMod.NO_MOVE, 1)
-        iroha:setMod(xi.mod.REFRESH, 0)
-        iroha:setMod(xi.mod.MAGIC_CRITHITRATE, 0)
-        assert(iroha:addStatusEffect(xi.effect.DECOY_SHOT, {
-            duration = 60,
-            flag     = xi.effectFlag.NO_REST,
-            origin   = iroha,
-            silent   = true,
-        }))
-        assert(iroha:hasStatusEffectByFlag(xi.effectFlag.NO_REST))
-
-        -- The hostile cast guard requires this real native battle target throughout both samples.
-        local x, y, z = owner:getXPos(), owner:getYPos(), owner:getZPos()
-        owner.actions:engage(mob)
-        owner:lookAt(2 * x - mob:getXPos(), y, 2 * z - mob:getZPos())
-        mob:updateEnmity(owner)
-        iroha:engage(mob:getTargID())
-
-        -- Isolate the job-point term while keeping native spell completion and resistance processing.
-        stub('xi.combat.magicHitRate.calculateResistRate', 0.5)
-        stub('xi.spells.damage.calculateDayAndWeather', 1)
-        stub('xi.spells.damage.calculateMagicCriticalMultiplier', 1)
-        local id = xi.magic.spell.BANISH
-        local function cast()
-            local ownerTarget, trustTarget = owner:getTarget(), iroha:getTarget()
-            assert(owner:isEngaged() and ownerTarget and ownerTarget:getID() == targetId and not owner:isFacing(mob),
-                'owner must retain the native battle target without swinging at the fixture')
-            assert(iroha:isEngaged() and trustTarget and trustTarget:getID() == targetId,
-                'Iroha must retain the exact native hostile casting target')
-
-            local completion
-            local hp, mp = mob:getHP(), iroha:getMP()
-            iroha:addListener('MAGIC_USE', 'IROHA_MISERY_BANISH', function(actor, recipient, spell, action)
-                assert(not completion and actor:getID() == iroha:getID() and recipient:getID() == targetId and spell:getID() == id)
-                assert(action:getCategory() == xi.action.category.MAGIC_FINISH)
-                completion =
-                {
-                    damage = action:getParam(targetId),
-                    hp     = recipient:getHP(),
-                    mp     = actor:getMP(),
-                    recast = actor:hasRecast(xi.recast.MAGIC, id),
-                }
-            end)
-
-            assert(owner.actions:useTrustSpell(iroha, mob, id))
-            xi.test.world:tickEntity(iroha)
-            xi.test.world:skipTime(4)
-            iroha:removeListener('IROHA_MISERY_BANISH')
-            local result = assert(completion, 'native Banish must complete')
-            assert(result.damage > 0 and result.hp == hp - result.damage)
-            assert(result.mp == mp - 15 and result.recast)
-            return result.damage
-        end
-
+        local cast, id = banishContext(owner, iroha)
         assert(not iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
         local normal = cast()
         xi.test.world:skipTime(17)
@@ -271,6 +301,124 @@ describe('Iroha II native merit consumers', function()
         assert(cast() > normal)
         iroha:delStatusEffect(xi.effect.AFFLATUS_MISERY)
         assert(baseDamage(iroha, id) == before[id])
+    end)
+
+    it('uses the latest received hit once for native Iroha Banish during Afflatus Misery', function()
+        local owner, iroha = spawn(xi.job.WHM)
+        local cast, id = banishContext(owner, iroha)
+        assert(owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.AFFLATUS_MISERY))
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(2)
+        assert(iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+        local uncharged = cast()
+
+        -- Supply an already-finalized synthetic hit to the native Misery recorder.
+        -- Banish itself must still complete through normal native admission and damage.
+        iroha:handleAfflatusMiseryDamage(180)
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 180)
+        iroha:handleAfflatusMiseryDamage(60)
+        local stored = iroha:getMod(xi.mod.AFFLATUS_MISERY)
+        assert(stored == 60, 'the latest positive hit must replace the previous hit')
+        iroha:handleAfflatusMiseryDamage(0)
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == stored, 'zero damage must not replace the last positive hit')
+
+        local mob = assert(iroha:getTarget())
+        local mp, hp = iroha:getMP(), mob:getHP()
+        assert(iroha:hasRecast(xi.recast.MAGIC, id))
+        assert(not owner.actions:useTrustSpell(iroha, mob, id))
+        assert(iroha:getMP() == mp and mob:getHP() == hp and iroha:getMod(xi.mod.AFFLATUS_MISERY) == stored,
+            'a rejected recast must leave the stored hit available')
+
+        xi.test.world:skipTime(17)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, id))
+        iroha:handleAfflatusMiseryDamage(180)
+        local charged = cast(function()
+            iroha:handleAfflatusMiseryDamage(60)
+            assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == stored)
+        end)
+
+        local remaining = iroha:getMod(xi.mod.AFFLATUS_MISERY)
+        xi.test.world:skipTime(17)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, id))
+        local repeated = cast()
+
+        assert(charged - uncharged >= 6 and charged - uncharged <= 7 and remaining == 0 and repeated == uncharged,
+            string.format('successful Banish must use and clear one stored hit (uncharged=%d charged=%d remaining=%d repeated=%d)',
+                uncharged, charged, remaining, repeated))
+    end)
+
+    it('preserves Iroha Misery and MP when native Banish is interrupted', function()
+        local owner, iroha = spawn(xi.job.WHM)
+        local cast, id = banishContext(owner, iroha)
+        assert(owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.AFFLATUS_MISERY))
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(2)
+        local normal = cast()
+        xi.test.world:skipTime(17)
+        local mob = assert(iroha:getTarget())
+        local interrupted = 0
+        iroha:addListener('MAGIC_INTERRUPTED', 'IROHA_BANISH_MISERY_STUN', function(actor, target, spell)
+            assert(actor:getID() == iroha:getID() and target:getID() == mob:getID() and spell:getID() == id)
+            interrupted = interrupted + 1
+        end)
+
+        local mp, hp = iroha:getMP(), mob:getHP()
+        iroha:handleAfflatusMiseryDamage(90)
+        assert(owner.actions:useTrustSpell(iroha, mob, id))
+        xi.test.world:tickEntity(iroha)
+        assert(iroha:addStatusEffect(xi.effect.STUN, { power = 1, duration = 10, origin = owner }))
+        xi.test.world:skipTime(4)
+        iroha:removeListener('IROHA_BANISH_MISERY_STUN')
+        assert(interrupted == 1 and iroha:getMP() == mp and mob:getHP() == hp)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, id) and iroha:getMod(xi.mod.AFFLATUS_MISERY) == 90)
+
+        iroha:delStatusEffect(xi.effect.STUN)
+        xi.test.world:skipTime(3)
+        assert(cast() - normal == 10 and iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+    end)
+
+    it('keeps native Iroha Banish unchanged by received damage during Afflatus Solace', function()
+        local owner, iroha = spawn(xi.job.WHM)
+        local cast, id = banishContext(owner, iroha)
+        assert(owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.AFFLATUS_SOLACE))
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(2)
+        assert(iroha:hasStatusEffect(xi.effect.AFFLATUS_SOLACE) and not iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
+        local uncharged = cast()
+
+        xi.test.world:skipTime(17)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, id))
+        iroha:handleAfflatusMiseryDamage(100)
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+        assert(cast() == uncharged, 'Solace does not grant a received-damage bonus to Banish')
+    end)
+
+    it('shares one capped Iroha Misery bonus across both native Banishga targets', function()
+        local owner, iroha = spawn(xi.job.WHM)
+        local cast, id = banishContext(owner, iroha, xi.magic.spell.BANISHGA)
+        assert(owner.actions:useTrustAbility(iroha, iroha, xi.jobAbility.AFFLATUS_MISERY))
+        xi.test.world:tickEntity(iroha)
+        xi.test.world:skipTime(2)
+        assert(iroha:hasStatusEffect(xi.effect.AFFLATUS_MISERY))
+
+        local normal, normalSplash = cast()
+        xi.test.world:skipTime(17)
+        assert(not iroha:hasRecast(xi.recast.MAGIC, id))
+        iroha:handleAfflatusMiseryDamage(195)
+        local charged, chargedSplash = cast()
+        assert(charged > normal and chargedSplash > normalSplash)
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+
+        xi.test.world:skipTime(17)
+        iroha:handleAfflatusMiseryDamage(400)
+        local capped, cappedSplash = cast()
+        assert(capped == charged and cappedSplash == chargedSplash)
+        assert(iroha:getMod(xi.mod.AFFLATUS_MISERY) == 0)
+
+        xi.test.world:skipTime(17)
+        local repeated, repeatedSplash = cast()
+        assert(repeated == normal and repeatedSplash == normalSplash)
     end)
 
     it('applies the native Iroha II Banish III divine bonus against undead', function()

@@ -1,6 +1,7 @@
 -----------------------------------
 -- Trust: Iroha II
 -----------------------------------
+require('scripts/globals/spells/damage_spell')
 require('scripts/globals/spells/healing_spell')
 
 ---@type TSpellTrust
@@ -12,6 +13,12 @@ end
 
 spellObject.onSpellCast = function(caster, target, spell)
     return xi.trust.spawn(caster, spell)
+end
+
+spellObject.onSpellPrecast = function(caster, spell)
+    if caster:isDevelopedTrust() then
+        xi.spells.damage.prepareIrohaMiseryBanish(caster, spell)
+    end
 end
 
 local cleanses =
